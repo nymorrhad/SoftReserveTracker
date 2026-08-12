@@ -18,35 +18,6 @@ Built for ChromieCraft / AzerothCore. No library dependencies.
 - **Persistence** — the list survives `/reload` and logout. The WeakAura's did
   not; this is the main reason the port exists.
 
-## Installing
-
-The shippable addon is the `SoftReserveTracker/` folder — everything else in
-this repo is source material and notes that the client never sees.
-
-**Link** it, so edits here are live in game with nothing to copy (PowerShell):
-
-```powershell
-New-Item -ItemType Junction -Path "<wow>\Interface\AddOns\SoftReserveTracker" -Target "<repo>\SoftReserveTracker"
-```
-
-**Or copy** it, if you would rather not link:
-
-```bash
-cp -r SoftReserveTracker "<wow>/Interface/AddOns/"
-```
-
-Either way the folder in AddOns must be named exactly `SoftReserveTracker`, so
-it matches `SoftReserveTracker.toc` — 3.3.5 will not load an addon whose `.toc`
-filename differs from its folder name.
-
-### Reloading vs restarting
-
-`/reload` picks up edits to files the `.toc` already lists. **Adding a new file
-requires a full client restart** — 3.3.5 reads the addon's file manifest when
-it builds the addon list at startup, so `/reload` ignores a newly listed file
-and the module behaves as though it does not exist. Same applies to installing
-the addon for the first time.
-
 ## Importing reserves
 
 Click the minimap button → **Import**, paste, **Save**. Two formats are
