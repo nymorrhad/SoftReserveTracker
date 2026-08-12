@@ -49,7 +49,7 @@ not load an addon whose `.toc` filename differs from its folder name.
 **Link it** (recommended — edits are live, nothing to copy):
 
 ```powershell
-New-Item -ItemType Junction -Path "<wow>\Interface\AddOns\SoftReserveTracker" -Target "D:\wotlk-chromie-addon\SoftReserveTracker"
+New-Item -ItemType Junction -Path "<wow>\Interface\AddOns\SoftReserveTracker" -Target "<repo>\SoftReserveTracker"
 ```
 
 **Or copy it:**

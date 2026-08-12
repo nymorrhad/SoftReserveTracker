@@ -26,7 +26,7 @@ this repo is source material and notes that the client never sees.
 **Link** it, so edits here are live in game with nothing to copy (PowerShell):
 
 ```powershell
-New-Item -ItemType Junction -Path "<wow>\Interface\AddOns\SoftReserveTracker" -Target "D:\wotlk-chromie-addon\SoftReserveTracker"
+New-Item -ItemType Junction -Path "<wow>\Interface\AddOns\SoftReserveTracker" -Target "<repo>\SoftReserveTracker"
 ```
 
 **Or copy** it, if you would rather not link:
