@@ -72,6 +72,7 @@ local defaults = {
 		historyLimit    = 50,    -- rolls kept in the log
 		autoFillTrade      = true,  -- drop owed items into an opened trade window
 		autoMarkDelivered  = true,  -- mark the log when a trade completes
+		glowOwed           = true,  -- highlight owed items in the bags
 	},
 	minimap = {
 		hide  = false,

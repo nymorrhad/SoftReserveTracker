@@ -231,8 +231,18 @@ end
 
 --- Only a clean win can be owed to anyone. A tie is a call to reroll, not a
 --- result, and an item nobody rolled for was never won.
+---
+--- Winning your own roll is not a delivery either: the item is already in your
+--- bags, so it should never appear in the owed list or the deliveries window.
 function RollTracker:IsDeliverable(entry)
-	return (entry and entry.winner and not entry.tie) and true or false
+	if not (entry and entry.winner and not entry.tie) then return false end
+
+	local player = UnitName("player")
+	if player and string.lower(entry.winner) == string.lower(player) then
+		return false
+	end
+
+	return true
 end
 
 function RollTracker:SetDelivered(entry, delivered)

@@ -23,6 +23,7 @@ local function Usage()
 	line("owed",       "items won but not handed over yet")
 	line("deliver",    "open the deliveries window")
 	line("fill",       "put owed items into the open trade window")
+	line("glow",       "toggle highlighting owed items in your bags")
 	line("autofill",   "toggle filling the trade window automatically")
 	line("tracking",   "toggle roll tracking")
 	line("scan",       "check your bags against the reserve list")
@@ -99,6 +100,12 @@ local function HandleCommand(input)
 
 	elseif cmd == "fill" then
 		SRT.Trade:AutoFill(true)
+
+	elseif cmd == "glow" then
+		local o = SRT.db.options
+		o.glowOwed = not o.glowOwed
+		SRT.Trade:UpdateBagGlow()
+		SRT:Print("Bag highlight " .. (o.glowOwed and "|cff00ff00on|r." or "|cffff0000off|r."))
 
 	elseif cmd == "autofill" then
 		local o = SRT.db.options

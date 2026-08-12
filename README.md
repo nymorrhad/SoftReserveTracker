@@ -170,36 +170,48 @@ disappear — the log is still the record of what happened, it just stops asking
 for attention.
 
 The window title shows how many are still outstanding, and `/sr owed` lists
-them oldest first. Ties and rolls nobody entered are not deliverable: a tie is a
-call to reroll, not a result.
+them oldest first.
+
+Not everything is deliverable. A tie is a call to reroll rather than a result,
+an item nobody rolled for was never won, and **winning your own roll is not a
+delivery** — the item is already in your bags, so it never appears as owed.
 
 ### Trade assistance
 
-The **Deliveries** window (from the roll history, or `/sr deliver`) lists what
-is still owed and to whom, with a **Trade** button per row.
+The **Deliveries** window (from the launcher bar, the roll history, or
+`/sr deliver`) lists what is still owed and to whom — item icon, name, winner,
+and a **Trade** button per row. Hovering a row shows the item tooltip.
 
-Pressing **Trade** targets the winner the way a macro would — the button is a
-secure action button running `/target <name>`, so no manual targeting is needed
-— and then tries to open the trade with them.
+Pressing **Trade** opens a trade with the winner **without changing your
+target** — group members already have a unit token, so there is no need to
+target anyone. If they are not in your group, target them and press it again.
 
 When the trade window opens, the addon prints what they are owed and **places
 those items into the trade slots** for you. When the trade completes, the log is
 marked delivered automatically.
 
+If you hold **two copies** of an item — one already bound to you and one freshly
+looted — the tradeable copy is the one that goes in. They are identical by item
+ID, so the copy is chosen by reading its tooltip; a bound copy is only used when
+there is no other.
+
 What it will not do, because it cannot:
 
 - **Press Accept.** Completing a trade is protected — only you can do that.
-- **Open the trade, guaranteed.** Targeting is secure and reliable; opening a
-  trade has no secure equivalent, so it depends on the client permitting
-  `InitiateTrade`. If it refuses, you are already targeting the right person and
-  only need to open the trade yourself.
-- **Work in combat.** Moving items is blocked by combat lockdown, and secure
-  attributes cannot be rewritten, so the Trade buttons grey out until combat
-  ends and auto-fill stands down. The window itself still opens and the owed
-  list still updates — it is only data.
+- **Open the trade, guaranteed.** It depends on the client permitting
+  `InitiateTrade`. If it refuses, you are told to open the trade yourself.
+
+Everything works mid-fight: the window opens, the list updates, items go into
+trade slots and the trade can be opened. Nothing here is a protected frame or a
+protected call.
 
 `/sr autofill` turns the automatic placing off if you would rather do it by
 hand; the reminder of what is owed still prints.
+
+Bag slots holding something somebody is owed are **highlighted in green**, so
+the item you are looking for is obvious without opening a window. `/sr glow`
+turns it off. This hooks the stock bag frames; a replacement bag addon draws its
+own and will not light up.
 
 Once a roll is announced **both windows stay put** until the roll ends — either
 the timer runs out, or you press **Finish**. Neither the roll list nor the
@@ -235,6 +247,7 @@ The countdown length is the **sec** box on the announce panel (5–300), or
 | `/sr deliver` | Open the deliveries window |
 | `/sr fill` | Put owed items into the open trade window |
 | `/sr autofill` | Toggle filling the trade window automatically |
+| `/sr glow` | Toggle highlighting owed items in your bags |
 | `/sr tracking` | Toggle roll tracking |
 | `/sr export` | Copy the reserve list back out |
 | `/sr scan` | Check your bags against the list |

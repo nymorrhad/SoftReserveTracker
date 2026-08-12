@@ -34,7 +34,10 @@ SRT.Trade = Trade
 
 local PANEL_WIDTH  = 300
 local ROW_HEIGHT   = 18
+local ICON_SIZE    = 16
+local NAME_WIDTH   = 110   -- room for the name between the icon and the winner
 local MAX_ROWS     = 12
+local MAX_REFRESH  = 20    -- give the server ~10s to answer item queries
 local HEADER_SPACE = 34
 local FOOTER_SPACE = 30
 
@@ -146,15 +149,52 @@ local function PlaceInTrade(bag, slot)
 	return false
 end
 
+--- Is the item in this bag slot bound to you? Read off its tooltip, because
+--- nothing in the item link distinguishes a copy you have bound from an
+--- identical one you have not.
+local function IsSoulbound(bag, slot)
+	local tip = SRT.scanTooltip
+	if not tip then return false end
+
+	tip:SetOwner(UIParent, "ANCHOR_NONE")
+	tip:ClearLines()
+
+	if not pcall(tip.SetBagItem, tip, bag, slot) then return false end
+
+	local name = tip:GetName()
+	for i = 2, tip:NumLines() do
+		local line = _G[name .. "TextLeft" .. i]
+		local text = line and line:GetText()
+		if text and ITEM_SOULBOUND and text == ITEM_SOULBOUND then
+			return true
+		end
+	end
+
+	return false
+end
+
+--- Find a copy of the item, preferring one that can actually be handed over.
+---
+--- Two copies of an item look identical by ID, so taking the first match would
+--- happily pick the one already bound to you -- it goes into the "will not be
+--- traded" slot while the tradeable copy sits in the bag untouched. A bound
+--- copy is only used if there is no other.
 local function FindInBags(itemID)
+	local boundBag, boundSlot
+
 	for bag = 0, NUM_BAG_SLOTS or 4 do
 		for slot = 1, GetContainerNumSlots(bag) do
 			if ItemIDFromLink(GetContainerItemLink(bag, slot)) == itemID then
-				return bag, slot
+				if not IsSoulbound(bag, slot) then
+					return bag, slot
+				elseif not boundBag then
+					boundBag, boundSlot = bag, slot
+				end
 			end
 		end
 	end
-	return nil
+
+	return boundBag, boundSlot
 end
 
 -- ---------------------------------------------------------------------------
@@ -214,11 +254,10 @@ function Trade:AutoFill(manual)
 		return
 	end
 
-	if InCombatLockdown and InCombatLockdown() then
-		SRT:Print("|cff888888In combat -- items cannot be moved. Place them yourself.|r")
-		return
-	end
-
+	-- No combat check here. Combat lockdown protects secure frames and secure
+	-- attributes; moving bag items and filling trade slots are ordinary calls
+	-- and work mid-fight. Refusing pre-emptively only made the addon useless
+	-- exactly when loot is being handed out.
 	if not (canUse or (canPickup and canClick)) then
 		SRT:Print("|cff888888This client will not let an addon place trade items.|r")
 		return
@@ -310,36 +349,127 @@ function Trade:MarkDelivered(name, ids)
 	end
 end
 
---- Runs straight after the secure click has targeted `name`. By this point the
---- targeting has either worked or the player is not reachable -- out of range,
---- offline, or elsewhere in the world -- which is worth saying plainly, since
---- "nothing happened" is otherwise indistinguishable from a bug.
-function Trade:AfterTarget(name)
-	if not name then return end
+--- A unit token for `name`, so a trade can be opened without changing target.
+--- Group members already have one; TargetUnit is protected and a secure button
+--- would make this whole window unopenable in combat, so the roster is the way
+--- in. Falls back to the current target for someone outside the group.
+local function UnitTokenFor(name)
+	if not name then return nil end
+	local lower = string.lower(name)
 
-	local target = UnitName("target")
-	if not target or string.lower(target) ~= string.lower(name) then
-		SRT:Print("Could not target " .. name .. " -- out of range or not nearby.")
-		return false
+	local function matches(unit)
+		local unitName = UnitName(unit)
+		return unitName and string.lower(unitName) == lower
 	end
 
-	if InCombatLockdown and InCombatLockdown() then
-		SRT:Print("|cff888888Targeted " .. name .. ". Trading is blocked in combat.|r")
+	if UnitExists("target") and matches("target") then return "target" end
+
+	local raid = (GetNumRaidMembers and GetNumRaidMembers()) or 0
+	if raid > 0 then
+		for i = 1, raid do
+			if matches("raid" .. i) then return "raid" .. i end
+		end
+		return nil
+	end
+
+	local party = (GetNumPartyMembers and GetNumPartyMembers()) or 0
+	for i = 1, party do
+		if matches("party" .. i) then return "party" .. i end
+	end
+
+	return nil
+end
+
+--- Open a trade with whoever won the item.
+function Trade:OpenWith(name)
+	if not name then return false end
+
+	local unit = UnitTokenFor(name)
+	if not unit then
+		SRT:Print(name .. " is not in your group -- target them and press Trade again.")
 		return false
 	end
 
 	if not canInitiate then
-		SRT:Print("Targeted " .. name .. " -- open the trade yourself.")
+		SRT:Print("|cff888888This client will not let an addon open a trade -- open it yourself.|r")
 		return false
 	end
 
-	local ok = pcall(InitiateTrade, "target")
+	-- Attempted in combat too: InitiateTrade is not protected, and if the
+	-- server refuses mid-fight it says so itself. Guessing on its behalf only
+	-- blocked the cases that would have worked.
+	local ok = pcall(InitiateTrade, unit)
 	if not ok then
-		SRT:Print("Targeted " .. name .. " -- the client refused to open the trade, so open it yourself.")
+		SRT:Print("The client refused to open the trade with " .. name .. " -- open it yourself.")
 		return false
 	end
 
 	return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Bag highlighting
+--
+-- Marks the bag slots holding something somebody is owed, so the item you are
+-- looking for is obvious without opening a window.
+--
+-- Hooks the stock ContainerFrame_Update, so this covers the default bags. A
+-- replacement bag addon draws its own frames and will not light up.
+-- ---------------------------------------------------------------------------
+
+local function OwedItemIDs()
+	local ids = {}
+	if not (SRT.db and SRT.db.options.glowOwed) then return ids end
+
+	for _, entry in ipairs(SRT.RollTracker:GetOwed()) do
+		if entry.itemID then ids[entry.itemID] = true end
+	end
+	return ids
+end
+
+local function SetGlow(button, on)
+	if not button then return end
+
+	if not button.srtGlow then
+		if not on then return end   -- never built for a slot that stays plain
+
+		local glow = button:CreateTexture(nil, "OVERLAY")
+		glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+		glow:SetBlendMode("ADD")
+		glow:SetVertexColor(0.1, 1, 0.1)
+		glow:SetWidth(66)
+		glow:SetHeight(66)
+		glow:SetPoint("CENTER", button, "CENTER", 0, 0)
+		button.srtGlow = glow
+	end
+
+	if on then button.srtGlow:Show() else button.srtGlow:Hide() end
+end
+
+local function GlowContainerFrame(frame, ids)
+	if not frame or not frame:IsShown() then return end
+
+	local index = frame:GetID()
+	local size  = frame.size or GetContainerNumSlots(index) or 0
+	local name  = frame:GetName()
+	if not name then return end
+
+	for i = 1, size do
+		-- Item buttons run backwards relative to bag slots: button 1 is the
+		-- last slot of the bag.
+		local slot   = size - i + 1
+		local button = _G[name .. "Item" .. i]
+		local itemID = ItemIDFromLink(GetContainerItemLink(index, slot))
+		SetGlow(button, (itemID and ids[itemID]) or false)
+	end
+end
+
+--- Refresh every open bag.
+function Trade:UpdateBagGlow()
+	local ids = OwedItemIDs()
+	for i = 1, NUM_CONTAINER_FRAMES or 12 do
+		GlowContainerFrame(_G["ContainerFrame" .. i], ids)
+	end
 end
 
 -- ---------------------------------------------------------------------------
@@ -351,37 +481,53 @@ local function CreateRow(parent, index)
 	UI:SetSize(row, PANEL_WIDTH - 20, ROW_HEIGHT)
 	row:SetPoint("TOP", 0, -(HEADER_SPACE + (index - 1) * ROW_HEIGHT))
 
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetWidth(ICON_SIZE)
+	row.icon:SetHeight(ICON_SIZE)
+	row.icon:SetPoint("LEFT", 2, 0)
+	row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
 	row.item = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.item:SetPoint("LEFT", 2, 0)
+	row.item:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
 	row.item:SetJustifyH("LEFT")
+
+	-- The whole row is the hover target, not just the icon: a 16px square is a
+	-- small thing to ask anyone to hit mid-raid.
+	row:EnableMouse(true)
+	row:SetScript("OnEnter", function(self)
+		if not self.itemLink then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetHyperlink(self.itemLink)
+		GameTooltip:Show()
+	end)
+	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 	row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	row.who:SetPoint("RIGHT", -60, 0)
 	row.who:SetJustifyH("RIGHT")
 	row.who:SetWidth(78)
 
-	-- Secure, so the click can target the winner the way a macro does.
-	-- TargetUnit and TargetByName are protected from insecure code; a
-	-- SecureActionButton running "/target Name" off a real mouse click is not.
-	row.button = UI:CreateFlatButton(row, "Trade", 54, 16, "SecureActionButtonTemplate")
+	-- Deliberately a plain button. It was a SecureActionButton running
+	-- "/target <name>", which worked, but a protected frame cannot have its
+	-- visibility changed in combat -- and that made this whole window
+	-- unopenable mid-fight, which is exactly when it is wanted. Trading by unit
+	-- token needs no targeting and no secure template.
+	row.button = UI:CreateFlatButton(row, "Trade", 54, 16)
 	row.button:SetPoint("RIGHT", -2, 0)
-	row.button:RegisterForClicks("AnyUp")
-	row.button:SetAttribute("type", "macro")
-
-	-- Runs after the secure targeting has happened. Opening the trade itself
-	-- has no secure equivalent, so this is the one part that depends on the
-	-- client permitting InitiateTrade.
-	row.button:SetScript("PostClick", function(self)
-		if self.winner then Trade:AfterTarget(self.winner) end
+	row.button:SetScript("OnClick", function(self)
+		if self.winner then Trade:OpenWith(self.winner) end
 	end)
 
 	return row
 end
 
+local pendingRefreshes
+
 local function UpdateList()
 	if not panel then return end
 
 	local owed = SRT.RollTracker:GetOwed()
+	local uncached = false
 
 	for i = 1, MAX_ROWS do
 		local entry = owed[i]
@@ -390,22 +536,21 @@ local function UpdateList()
 		if entry and row then
 			local name = string.match(entry.link or "", "%[(.-)%]") or "?"
 			local colour = string.match(entry.link or "", "|c(%x%x%x%x%x%x%x%x)")
-			local fitted = UI:FitText(row.item, name, 130)
+			local fitted = UI:FitText(row.item, name, NAME_WIDTH)
 
 			row.item:SetText((colour and ("|c" .. colour) or "") .. fitted
 				.. (colour and "|r" or ""))
 			row.who:SetText(Data:ColorName(entry.winner or "?"))
 			row.button.winner = entry.winner
+			row.itemLink = entry.link
 
-			-- Secure attributes cannot be changed during combat, so the button
-			-- is disabled rather than left pointing at a stale name. The panel
-			-- refreshes itself when combat ends.
-			if InCombatLockdown and InCombatLockdown() then
-				row.button:Disable()
-			else
-				row.button:SetAttribute("macrotext", "/target " .. (entry.winner or ""))
-				row.button:Enable()
+			local _, _, _, _, _, _, _, _, _, texture = GetItemInfo(entry.itemID or 0)
+			if not texture and entry.itemID then
+				-- Not cached yet; ask for it and come back when it lands.
+				SRT:RequestItemInfo(entry.itemID)
+				uncached = true
 			end
+			row.icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
 
 			row:Show()
 		elseif row then
@@ -426,6 +571,17 @@ local function UpdateList()
 	end
 
 	panel:SetHeight(HEADER_SPACE + math.max(shown, 1) * ROW_HEIGHT + FOOTER_SPACE)
+
+	-- Icons arrive asynchronously for anything the client has not seen yet.
+	-- Capped, so an item that never resolves cannot leave this refreshing.
+	if uncached and (pendingRefreshes or MAX_REFRESH) > 0 then
+		SRT:Debounce("deliveriesRefresh", 0.5, function()
+			if panel and panel:IsShown() then
+				pendingRefreshes = (pendingRefreshes or MAX_REFRESH) - 1
+				UpdateList()
+			end
+		end)
+	end
 end
 
 local function CreatePanel()
@@ -466,14 +622,8 @@ local function CreatePanel()
 end
 
 function Trade:ShowPanel()
-	-- Normally built at login. If it is somehow still missing during combat,
-	-- building it now would be blocked, so say so rather than fail silently.
-	if not panel and InCombatLockdown and InCombatLockdown() then
-		SRT:Print("Deliveries cannot open during combat this time -- it will work once combat ends.")
-		return
-	end
-
 	CreatePanel():Show()
+	pendingRefreshes = MAX_REFRESH
 	UpdateList()
 end
 
@@ -491,24 +641,23 @@ end
 
 SRT:RegisterMessage("SR_HISTORY_CHANGED", function()
 	if panel and panel:IsShown() then UpdateList() end
+	Trade:UpdateBagGlow()
 end)
 
--- Trade buttons carry a secure attribute that could not be written during
--- combat, so rebuild them the moment it ends -- and build the window itself if
--- login happened mid-fight and it had to be put off.
 SRT:OnLoad(function()
-	SRT:RegisterEvent("PLAYER_REGEN_ENABLED", function()
-		CreatePanel()
-		if panel:IsShown() then UpdateList() end
-	end)
+	-- Redrawing a bag rebuilds its buttons, so the highlight has to be
+	-- reapplied every time rather than set once.
+	if type(ContainerFrame_Update) == "function" then
+		hooksecurefunc("ContainerFrame_Update", function(frame)
+			GlowContainerFrame(frame, OwedItemIDs())
+		end)
+	end
+
+	SRT:RegisterEvent("BAG_UPDATE", function() Trade:UpdateBagGlow() end)
 end)
 
--- Built at login rather than on first open, so the secure buttons already
--- exist by the time anyone wants the window during a fight.
-SRT:OnLogin(function()
-	if InCombatLockdown and InCombatLockdown() then return end
-	CreatePanel()
-end)
+-- Nothing in this window is protected any more, so it needs no combat
+-- scaffolding: it is built on demand and works mid-fight like any other frame.
 
 -- ---------------------------------------------------------------------------
 -- Trade events
