@@ -339,17 +339,27 @@ local function CreatePanel()
 	local importFrame = CreateImportFrame(f)
 	f.importFrame = importFrame
 
-	local btnImport = UI:CreateFlatButton(f, "Import", 100, 24)
-	btnImport:SetPoint("BOTTOM", f, "BOTTOM", -55, 15)
+	local btnImport = UI:CreateFlatButton(f, "Import", 90, 24)
+	btnImport:SetPoint("BOTTOM", f, "BOTTOM", -100, 15)
 	btnImport:SetScript("OnClick", function()
 		importFrame.titleText:SetText(IMPORT_HINT)
 		importFrame.box:SetText("")
 		importFrame:Show()
 	end)
 
-	local btnClose = UI:CreateFlatButton(f, "Close", 100, 24)
-	btnClose:SetPoint("BOTTOM", f, "BOTTOM", 55, 15)
+	local btnHistory = UI:CreateFlatButton(f, "RHistory", 90, 24)
+	btnHistory:SetPoint("BOTTOM", f, "BOTTOM", 0, 15)
+	btnHistory:SetScript("OnClick", function() SRT.HistoryPanel:Toggle() end)
+
+	local btnClose = UI:CreateFlatButton(f, "Close", 90, 24)
+	btnClose:SetPoint("BOTTOM", f, "BOTTOM", 100, 15)
 	btnClose:SetScript("OnClick", function() f:Hide() end)
+
+	-- The history window hangs off this panel's edge, so it goes with it
+	-- rather than being left anchored to something no longer on screen.
+	f:SetScript("OnHide", function()
+		if SRT.HistoryPanel then SRT.HistoryPanel:HideIfDocked() end
+	end)
 
 	-- Item cache ----------------------------------------------------------
 	-- This event is missing on some 3.3.5 builds; the retry timer in
@@ -385,6 +395,11 @@ function ListPanel:ShowExport()
 	importFrame:Show()
 	importFrame.box:SetFocus()
 	importFrame.box:HighlightText()
+end
+
+--- The frame, so the history window can dock to it. nil until first shown.
+function ListPanel:GetFrame()
+	return panel
 end
 
 function ListPanel:Hide()

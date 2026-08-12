@@ -16,6 +16,8 @@ Modules\PopupFrame.lua
 Modules\LootScan.lua
 Modules\ListPanel.lua
 Modules\RollPanel.lua
+Modules\RollTracker.lua
+Modules\HistoryPanel.lua
 Modules\Minimap.lua
 Modules\Launcher.lua
 Modules\Slash.lua

@@ -69,7 +69,7 @@ Labelled as new per the working agreement.
 | # | Feature | Where |
 |---|---|---|
 | N1 | Persistent reserve list across sessions | [Core.lua](../SoftReserveTracker/Core.lua), [Data.lua](../SoftReserveTracker/Modules/Data.lua) |
-| N2 | `/sr` command set — `list`, `roll`, `show`, `hide`, `bar`, `scan`, `loot`, `count`, `export`, `clear`, `minimap`, `autoreport`, `popup`, `debug` | [Modules/Slash.lua](../SoftReserveTracker/Modules/Slash.lua) |
+| N2 | `/sr` command set — `list`, `roll`, `show`, `hide`, `bar`, `finish`, `cancel`, `rolltime`, `tracking`, `scan`, `loot`, `count`, `export`, `clear`, `minimap`, `autoreport`, `popup`, `debug` | [Modules/Slash.lua](../SoftReserveTracker/Modules/Slash.lua) |
 | N3 | Minimap button (left-click list, right-click roll panel, draggable). Covers the aura's two always-active icon regions from the minimap; see N11 for the on-screen equivalent. | [Modules/Minimap.lua](../SoftReserveTracker/Modules/Minimap.lua) |
 | N4 | **Export** — renders the stored list back into the import format for copying out. The aura was import-only. | [Data:Export](../SoftReserveTracker/Modules/Data.lua), `/sr export` |
 | N5 | Shift-click an item link into the roll box (wraps `ChatEdit_InsertLink`) | [Modules/RollPanel.lua](../SoftReserveTracker/Modules/RollPanel.lua) |
@@ -79,6 +79,9 @@ Labelled as new per the working agreement.
 | N9 | Raid CSV import: header-driven column mapping, quoted-field aware, one row per reserve. Reads Item Name / Item ID / Raider Name / Raider Class and ignores From, Spec, Note, Extra Reserves and Date. A headerless CSV is refused rather than parsed into nonsense, and a paste that yields nothing leaves the list untouched. | [Data:Import](../SoftReserveTracker/Modules/Data.lua) |
 | N10 | Class-coloured reserver names in the list and the loot pop-up, from the sheet's class column or the live group roster. Chat announcements stay uncoloured so they read the same for everyone. | [Data:ColorName / Data:Format](../SoftReserveTracker/Modules/Data.lua) |
 | N11 | On-screen launcher bar with List and Roll buttons, draggable from anywhere on it, right-click to dismiss, position and visibility persisted. `/sr show` / `/sr hide`. The nearest addon equivalent of the aura's two always-active icon regions. | [Modules/Launcher.lua](../SoftReserveTracker/Modules/Launcher.lua) |
+| N12 | Roll tracking: announcing an item opens a countdown that collects `/roll` results from `CHAT_MSG_SYSTEM`, first roll per player only, straight 1-100 only, reservers tagged and preferred for the win, ties called for a reroll. The pattern is built from `RANDOM_ROLL_RESULT` so it follows the client locale. The aura announced rolls but never watched for results. | [Modules/RollTracker.lua](../SoftReserveTracker/Modules/RollTracker.lua) |
+| N13 | Roll tiers (SR 1-100 > non-SR 1-100 > anyone 1-99), rolls captured outside the countdown -- back-filled from the 10s before the announce, and logged as `late` after the result -- and a persistent roll log of item, rollers and winner behind `/sr history`. | [Modules/RollTracker.lua](../SoftReserveTracker/Modules/RollTracker.lua) |
+| N14 | Roll history window: every logged roll with its item, winner, and every individual roll beneath it, class-coloured and tagged. Opened from the announce panel's History button or `/sr history`. | [Modules/HistoryPanel.lua](../SoftReserveTracker/Modules/HistoryPanel.lua) |
 
 ---
 

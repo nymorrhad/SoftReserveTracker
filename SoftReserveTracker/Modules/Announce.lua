@@ -90,6 +90,16 @@ function Announce:AnnounceItem(itemLink)
 		return false
 	end
 
+	-- Refused before it reaches chat: announcing over a live roll would call
+	-- for rolls on two items at once, and the second session would replace the
+	-- first, throwing away the rolls already collected for it.
+	local running = SRT.RollTracker and SRT.RollTracker:GetCurrentLink()
+	if running then
+		SRT:Error("A roll is still running for " .. running .. ".")
+		SRT:Print("Wait for the timer, press |cffffcc00Finish|r, or |cffffcc00/sr cancel|r to abandon it.")
+		return false
+	end
+
 	local players = Data:GetPlayersForLink(itemLink)
 
 	local text = "Roll: " .. itemLink
@@ -98,6 +108,11 @@ function Announce:AnnounceItem(itemLink)
 	end
 
 	SendChatMessage(text, self:GetChannel(true))
+
+	-- Announcing is what opens a roll session, so the results of the call can
+	-- be collected. RollTracker decides whether it is enabled.
+	SRT:SendMessage("SR_ROLL_STARTED", itemLink)
+
 	return true
 end
 

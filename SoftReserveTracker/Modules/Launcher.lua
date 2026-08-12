@@ -19,8 +19,8 @@ local UI = SRT.UI
 local Launcher = {}
 SRT.Launcher = Launcher
 
-local BAR_WIDTH, BAR_HEIGHT = 152, 30
-local BUTTON_WIDTH, BUTTON_HEIGHT = 68, 20
+local BAR_WIDTH, BAR_HEIGHT = 152, 34
+local BUTTON_WIDTH, BUTTON_HEIGHT = 68, 24
 
 local bar
 

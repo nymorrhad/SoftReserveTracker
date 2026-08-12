@@ -1,0 +1,551 @@
+--[[--------------------------------------------------------------------------
+    Soft Reserve Tracker -- roll tracking
+
+    Announcing an item opens a roll session: a countdown, a live list of who
+    rolled what, and a winner when time runs out. Finished rolls are kept in a
+    log, which is what delivery tracking is built on.
+
+    New in the addon -- the WeakAura announced rolls but never watched for the
+    results.
+
+    Rolls are ranked in tiers, highest roll winning inside the best occupied
+    tier:
+
+        1  reserved the item, rolled 1-100
+        2  did not reserve it, rolled 1-100
+        3  anyone, rolled 1-99
+
+    so a reserver rolling 12 beats a non-reserver rolling 98. A reserver who
+    rolls the 1-99 off-spec range is taken at their word and lands in tier 3.
+
+    3.3.5a notes:
+      * Rolls arrive as CHAT_MSG_SYSTEM text, not a structured event. The
+        pattern is built from the RANDOM_ROLL_RESULT global so it follows the
+        client's locale instead of assuming "%s rolls %d (%d-%d)" in English.
+      * No C_Timer: the countdown runs off the panel's OnUpdate.
+----------------------------------------------------------------------------]]
+
+local SRT = SoftReserveTracker
+local UI, Data = SRT.UI, SRT.Data
+
+local RollTracker = {}
+SRT.RollTracker = RollTracker
+
+local PANEL_WIDTH = 250
+local MAX_ROWS    = 10
+local ROW_HEIGHT  = 15
+local HEADER_SPACE, FOOTER_SPACE = 42, 30
+
+local RECENT_WINDOW = 60   -- seconds of roll buffer kept for back-filling
+
+local session       -- the roll in progress or just finished, or nil
+local panel
+local recentRolls = {}     -- every roll seen, session or not
+
+-- ---------------------------------------------------------------------------
+-- Parsing "<name> rolls <n> (<min>-<max>)"
+-- ---------------------------------------------------------------------------
+
+--- Turn the client's RANDOM_ROLL_RESULT format string into a Lua pattern:
+--- escape every magic character, then turn the %s and %d directives into
+--- captures. Doing it this way keeps the addon working on a non-English client.
+local function BuildRollPattern()
+	local fmt = RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)"
+	fmt = string.gsub(fmt, "([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+	fmt = string.gsub(fmt, "%%%%s", "(.+)")
+	fmt = string.gsub(fmt, "%%%%d", "(%%d+)")
+	return fmt
+end
+
+local ROLL_PATTERN
+
+--- Only a straight 1-100 or the 1-99 off-spec convention are understood.
+--- Anything else is somebody rolling for their own reasons.
+local function IsTrackedRange(low, high)
+	return low == 1 and (high == 100 or high == 99)
+end
+
+-- ---------------------------------------------------------------------------
+-- Session
+-- ---------------------------------------------------------------------------
+
+local function TierFor(isSR, high)
+	if high == 100 then
+		return isSR and 1 or 2
+	end
+	return 3
+end
+
+--- Add a roll to the open session. First roll per player wins; later ones are
+--- ignored so nobody can roll twice and keep the better result.
+--- Returns true when it was actually added.
+local function AddToSession(name, roll, high, late)
+	local key = string.lower(name)
+	if session.seen[key] then return false end
+	session.seen[key] = true
+
+	local isSR = session.reservers[key] or false
+
+	table.insert(session.rolls, {
+		name  = name,
+		roll  = roll,
+		range = high,
+		isSR  = isSR,
+		tier  = TierFor(isSR, high),
+		late  = late or nil,
+	})
+
+	return true
+end
+
+local function SortRolls(rolls)
+	table.sort(rolls, function(a, b)
+		if (a.late or false) ~= (b.late or false) then return not a.late end
+		if a.tier ~= b.tier then return a.tier < b.tier end
+		if a.roll ~= b.roll then return a.roll > b.roll end
+		return a.name < b.name
+	end)
+end
+
+--- Best occupied tier, then highest roll inside it. Late rolls never count.
+--- Returns winner, tied (tied always contains the winner).
+local function DetermineWinner()
+	local bestTier
+	for _, r in ipairs(session.rolls) do
+		if not r.late and (not bestTier or r.tier < bestTier) then
+			bestTier = r.tier
+		end
+	end
+	if not bestTier then return nil, {} end
+
+	local best, tied = nil, {}
+	for _, r in ipairs(session.rolls) do
+		if not r.late and r.tier == bestTier then
+			if not best or r.roll > best.roll then
+				best, tied = r, { r }
+			elseif r.roll == best.roll then
+				table.insert(tied, r)
+			end
+		end
+	end
+
+	return best, tied
+end
+
+local function AnnounceOutcome(winner, tied)
+	local Announce = SRT.Announce
+	if not Announce:HasPermission() then return end
+
+	local channel = Announce:GetChannel(true)
+
+	if not winner then
+		-- Worth saying out loud: silence reads as "the call was missed".
+		SendChatMessage("No rolls for " .. session.link .. ".", channel)
+	elseif #tied > 1 then
+		local names = {}
+		for _, r in ipairs(tied) do table.insert(names, r.name) end
+		SendChatMessage("Tie on " .. winner.roll .. " for " .. session.link
+			.. ": " .. table.concat(names, ", ") .. " -- please reroll.", channel)
+	else
+		SendChatMessage(winner.name .. " wins " .. session.link
+			.. " with " .. winner.roll .. (winner.isSR and " (SR)" or ""), channel)
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- History
+-- ---------------------------------------------------------------------------
+
+local function SnapshotRolls()
+	local out = {}
+	for _, r in ipairs(session.rolls) do
+		table.insert(out, {
+			name = r.name, roll = r.roll, tier = r.tier,
+			range = r.range, isSR = r.isSR, late = r.late,
+		})
+	end
+	return out
+end
+
+local function PushHistory()
+	local db = SRT.db
+
+	local entry = {
+		link       = session.link,
+		itemID     = session.itemID,
+		time       = time(),
+		winner     = session.winner and session.winner.name or nil,
+		winnerRoll = session.winner and session.winner.roll or nil,
+		winnerSR   = session.winner and session.winner.isSR or false,
+		tie        = (session.tied and #session.tied > 1) or false,
+		rolls      = SnapshotRolls(),
+	}
+
+	table.insert(db.history, 1, entry)
+
+	local limit = db.options.historyLimit or 50
+	while #db.history > limit do table.remove(db.history) end
+
+	session.historyEntry = entry
+	SRT:SendMessage("SR_HISTORY_CHANGED")
+end
+
+--- A roll that lands after the result is still worth logging.
+local function RefreshHistoryRolls()
+	local entry = session and session.historyEntry
+	if not entry then return end
+	entry.rolls = SnapshotRolls()
+	SRT:SendMessage("SR_HISTORY_CHANGED")
+end
+
+function RollTracker:GetHistory()
+	return SRT.db and SRT.db.history or {}
+end
+
+function RollTracker:ClearHistory()
+	if SRT.db then wipe(SRT.db.history) end
+	SRT:SendMessage("SR_HISTORY_CHANGED")
+end
+
+-- ---------------------------------------------------------------------------
+-- Panel
+-- ---------------------------------------------------------------------------
+
+local function CreateRow(parent, index)
+	local row = CreateFrame("Frame", nil, parent)
+	UI:SetSize(row, PANEL_WIDTH - 16, ROW_HEIGHT)
+	row:SetPoint("TOP", 0, -(HEADER_SPACE + (index - 1) * ROW_HEIGHT))
+
+	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.name:SetPoint("LEFT", 4, 0)
+	row.name:SetJustifyH("LEFT")
+	row.name:SetWidth(150)
+
+	row.roll = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.roll:SetPoint("RIGHT", -32, 0)
+	row.roll:SetJustifyH("RIGHT")
+	row.roll:SetWidth(40)
+
+	row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.tag:SetPoint("RIGHT", -2, 0)
+	row.tag:SetJustifyH("RIGHT")
+	row.tag:SetWidth(28)
+
+	return row
+end
+
+--- SR for a reserved main roll, the range for an off-spec roll, late for one
+--- that arrived after the result.
+local function TagFor(data)
+	if data.late then return "|cff888888late|r" end
+	if data.tier == 1 then return "|cff00ff00SR|r" end
+	if data.tier == 3 then return "|cff888888" .. (data.range or 99) .. "|r" end
+	return ""
+end
+
+--- Shared with the history window so logged rolls read the same as live ones.
+function RollTracker:RollTag(data)
+	return TagFor(data)
+end
+
+--- Ends the roll while it runs, dismisses the result once it is over.
+local function UpdateButtons()
+	local finished = session and session.finished
+	panel.btnAction.text:SetText(finished and "Close" or "Finish")
+end
+
+local function UpdatePanel()
+	if not panel or not session then return end
+
+	UpdateButtons()
+	panel.itemText:SetText(session.link or "")
+
+	if session.finished then
+		if session.winner and #session.tied > 1 then
+			panel.statusText:SetText("|cffff8800tie on " .. session.winner.roll .. " -- reroll|r")
+		elseif session.winner then
+			panel.statusText:SetText(Data:ColorName(session.winner.name)
+				.. " |cff00ff00wins with " .. session.winner.roll .. "|r")
+		else
+			panel.statusText:SetText("|cff888888no rolls|r")
+		end
+	else
+		local left = math.max(0, session.endsAt - GetTime())
+		panel.statusText:SetText(string.format("|cffffcc00%.0fs|r |cff888888. %d rolled|r",
+			left, #session.rolls))
+	end
+
+	SortRolls(session.rolls)
+
+	for i = 1, MAX_ROWS do
+		local data = session.rolls[i]
+		local row = panel.rows[i]
+
+		if data then
+			if not row then
+				row = CreateRow(panel, i)
+				panel.rows[i] = row
+			end
+			row.name:SetText(i .. ". " .. Data:ColorName(data.name))
+			row.roll:SetText(tostring(data.roll))
+			row.tag:SetText(TagFor(data))
+			row:Show()
+		elseif row then
+			row:Hide()
+		end
+	end
+
+	-- Only the top MAX_ROWS are drawn; the status line carries the true total.
+	local shown = math.min(#session.rolls, MAX_ROWS)
+	panel:SetHeight(HEADER_SPACE + math.max(shown, 1) * ROW_HEIGHT + FOOTER_SPACE)
+end
+
+local function OnUpdate()
+	if not session or session.finished then return end
+	if GetTime() >= session.endsAt then
+		RollTracker:Finish()
+	else
+		UpdatePanel()
+	end
+end
+
+--- Hang the roll list under the announce panel when that panel is open, so the
+--- two read as one window and move together. Announcing from the loot pop-up
+--- leaves the panel closed, and then the list stands on its own saved position.
+local function Dock(f)
+	local host = SRT.RollPanel:GetFrame()
+
+	if host and host:IsShown() then
+		f.docked = true
+		f:ClearAllPoints()
+		f:SetPoint("TOP", host, "BOTTOM", 0, -3)
+	else
+		f.docked = false
+		UI:RestorePosition(f, "rolltracker", "CENTER", -260, 0)
+	end
+end
+
+local function CreatePanel()
+	if panel then return panel end
+
+	local f = UI:CreatePanel("SoftReserveTrackerRollTracker", PANEL_WIDTH, 120,
+		"rolltracker", "CENTER", -260, 0)
+
+	-- Hidden before any OnHide handler exists. Start() sets the session before
+	-- building the panel, so a setup-time Hide() with the handler already
+	-- attached would cancel the roll that had just begun.
+	f:Hide()
+
+	-- No separate title: the item link is the heading.
+	f.title:SetText("")
+	UI:MakeEscapable(f)
+
+	f.itemText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	f.itemText:SetPoint("TOPLEFT", 8, -8)
+	f.itemText:SetWidth(PANEL_WIDTH - 16)
+	f.itemText:SetJustifyH("LEFT")
+
+	f.statusText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	f.statusText:SetPoint("TOPLEFT", 8, -24)
+	f.statusText:SetWidth(PANEL_WIDTH - 16)
+	f.statusText:SetJustifyH("LEFT")
+
+	-- One button, because there are only ever two things to do here: end the
+	-- roll, or dismiss the result. Abandoning a roll is deliberate enough to
+	-- live on /sr cancel rather than sit next to Finish waiting to be misclicked.
+	local btnAction = UI:CreateFlatButton(f, "Finish", 70, 18)
+	btnAction:SetPoint("BOTTOMRIGHT", -8, 7)
+	btnAction:SetScript("OnClick", function()
+		if session and not session.finished then
+			RollTracker:Finish()
+		else
+			RollTracker:Cancel()
+		end
+	end)
+	f.btnAction = btnAction
+
+	-- While docked the frame is anchored to the roll panel, so letting it be
+	-- dragged would silently tear it off. Drag the roll panel to move both.
+	f:SetScript("OnDragStart", function(self)
+		if not self.docked then self:StartMoving() end
+	end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		if not self.docked then UI:SavePosition(self, "rolltracker") end
+	end)
+
+	f:SetScript("OnUpdate", OnUpdate)
+	f.rows = {}
+	panel = f
+
+	-- Attached last, so nothing during setup can trip it. A running roll owns
+	-- the window: any close path -- Escape, another addon, a stray Hide() --
+	-- is refused, because a countdown that keeps running out of sight would
+	-- announce a winner over rolls nobody could see.
+	f:SetScript("OnHide", function(self)
+		if session and not session.finished then self:Show() end
+	end)
+
+	return f
+end
+
+-- ---------------------------------------------------------------------------
+-- Public
+-- ---------------------------------------------------------------------------
+
+--- Begin watching for rolls on an item that was just announced.
+function RollTracker:Start(itemLink)
+	if not SRT.db.options.trackRolls then return end
+	if not itemLink or itemLink == "" then return end
+
+	local players, itemID = Data:GetPlayersForLink(itemLink)
+
+	local reservers = {}
+	if players then
+		for _, name in ipairs(players) do
+			reservers[string.lower(name)] = true
+		end
+	end
+
+	session = {
+		link      = itemLink,
+		itemID    = itemID,
+		reservers = reservers,
+		reserved  = players ~= nil,
+		rolls     = {},
+		seen      = {},
+		endsAt    = GetTime() + (SRT.db.options.rollDuration or 30),
+	}
+
+	-- People roll the moment they see the item, often a beat before the call
+	-- goes out. Those rolls are already buffered, so take the recent ones --
+	-- but only ones no earlier roll has already claimed, or a fast second
+	-- announce would inherit the previous item's rolls and then reject the
+	-- real ones as duplicates.
+	local cutoff = GetTime() - (SRT.db.options.earlyRollWindow or 10)
+	for _, r in ipairs(recentRolls) do
+		if not r.used and r.at >= cutoff then
+			r.used = true
+			AddToSession(r.name, r.roll, r.high, false)
+		end
+	end
+
+	local f = CreatePanel()
+	Dock(f)
+	f:Show()
+	UpdatePanel()
+end
+
+function RollTracker:Finish()
+	if not session or session.finished then return end
+
+	local winner, tied = DetermineWinner()
+	session.finished = true
+	session.winner   = winner
+	session.tied     = tied
+
+	UpdatePanel()
+	PushHistory()
+
+	-- Every outcome is announced, including no rolls at all.
+	if SRT.db.options.announceWinner then
+		AnnounceOutcome(winner, tied)
+	end
+
+	if winner then
+		SRT:Print(winner.name .. " wins " .. session.link .. " with " .. winner.roll
+			.. (winner.isSR and " |cff00ff00(SR)|r" or ""))
+	else
+		SRT:Print("No rolls for " .. session.link .. ".")
+	end
+
+	SRT:SendMessage("SR_ROLL_FINISHED", session)
+end
+
+function RollTracker:Cancel()
+	if not session then
+		if panel then panel:Hide() end
+		return
+	end
+
+	local wasRunning = not session.finished
+	session = nil
+	if panel then panel:Hide() end
+	if wasRunning then SRT:Print("Roll cancelled.") end
+end
+
+function RollTracker:IsRunning()
+	return (session and not session.finished) and true or false
+end
+
+--- The item a roll is currently open on, or nil.
+function RollTracker:GetCurrentLink()
+	return session and not session.finished and session.link or nil
+end
+
+function RollTracker:GetSession()
+	return session
+end
+
+-- ---------------------------------------------------------------------------
+-- Events
+-- ---------------------------------------------------------------------------
+
+local function PruneRecent(now)
+	local i = 1
+	while i <= #recentRolls do
+		if now - recentRolls[i].at > RECENT_WINDOW then
+			table.remove(recentRolls, i)
+		else
+			i = i + 1
+		end
+	end
+end
+
+local function OnSystemMessage(_, msg)
+	if not msg or not ROLL_PATTERN then return end
+
+	local name, roll, low, high = string.match(msg, ROLL_PATTERN)
+	if not name then return end
+
+	roll, low, high = tonumber(roll), tonumber(low), tonumber(high)
+	if not IsTrackedRange(low, high) then return end
+
+	-- Buffered whether or not a roll is open, so a roll made just before the
+	-- call still counts and one made after the result is still logged.
+	--
+	-- Anything seen while a session exists belongs to that item and is marked
+	-- spent immediately, so it can never be back-filled into the next one.
+	-- That covers rolls the session itself rejected, such as a player's second
+	-- attempt, which are just as wrong to carry forward.
+	local now = GetTime()
+	PruneRecent(now)
+	table.insert(recentRolls, {
+		name = name, roll = roll, high = high, at = now,
+		used = session ~= nil,
+	})
+
+	if not session then return end
+
+	if session.finished then
+		if AddToSession(name, roll, high, true) then
+			RefreshHistoryRolls()
+			UpdatePanel()
+		end
+		return
+	end
+
+	if AddToSession(name, roll, high, false) then
+		UpdatePanel()
+	end
+end
+
+SRT:OnLoad(function()
+	ROLL_PATTERN = BuildRollPattern()
+	SRT:RegisterEvent("CHAT_MSG_SYSTEM", OnSystemMessage)
+end)
+
+-- Announcing an item is what opens a session.
+SRT:RegisterMessage("SR_ROLL_STARTED", function(_, itemLink)
+	RollTracker:Start(itemLink)
+end)

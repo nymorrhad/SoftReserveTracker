@@ -65,6 +65,11 @@ local defaults = {
 		popupOnRoll    = true,   -- show the pop-up on group-loot rolls
 		autoReport     = false,  -- chat report of SR drops (WA had this coded but unused)
 		reportCooldown = 10,
+		trackRolls     = true,   -- watch for /roll results after announcing an item
+		rollDuration   = 30,     -- seconds the roll window stays open
+		announceWinner = true,   -- call the outcome in chat when the timer ends
+		earlyRollWindow = 10,    -- seconds before the announce that a roll still counts
+		historyLimit    = 50,    -- rolls kept in the log
 	},
 	minimap = {
 		hide  = false,
@@ -74,6 +79,7 @@ local defaults = {
 		hidden = false,   -- the on-screen List/Roll launcher
 	},
 	ui = {},                     -- per-frame saved positions
+	history = {},                -- finished rolls, newest first, capped by historyLimit
 }
 
 local function CopyDefaults(src, dst)

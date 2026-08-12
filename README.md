@@ -105,6 +105,69 @@ Warglaive of Azzinoth, 32837, Nymorr, Nymorr, Illidan
 - `/sr export` writes the stored list back out in the simple format, ready to
   copy from the paste box.
 
+## Rolling
+
+Announcing an item — the **Roll** button on the loot pop-up, or the roll panel —
+opens a roll window: a 30 second countdown and a live list of everyone who
+`/roll`s, class-coloured, reservers tagged `SR`.
+
+Rolls are ranked in **tiers**, highest roll winning inside the best occupied
+tier:
+
+| Tier | Who |
+|---|---|
+| 1 | Reserved the item, rolled `/roll` (1–100) |
+| 2 | Did not reserve it, rolled `/roll` (1–100) |
+| 3 | Anyone, rolled `/roll 99` (1–99) |
+
+So a reserver rolling **12 beats a non-reserver rolling 98**, and any 1–100 roll
+beats any 1–99 roll. A reserver who rolls the 1–99 off-spec range is taken at
+their word and drops to tier 3.
+
+- Only the **first** roll per player counts.
+- Only `1–100` and `1–99` are understood. Other ranges are ignored rather than
+  compared against main rolls as equals.
+- A roll made in the **10 seconds before** the announce still counts — people
+  roll the moment they see the item, often a beat before the call goes out.
+- A roll made **after** the result is tagged `late`, logged, and cannot win.
+- Ties are called out for a reroll rather than resolved arbitrarily.
+- **Every outcome is announced**, including nobody rolling at all — silence
+  reads as a missed call.
+
+### Roll history
+
+Every finished roll is recorded, and the **RHistory** button on the reserve list
+opens the log, docked to the right edge of the list so the two move together.
+Each entry shows the item and who won it, and underneath, **every roll that was
+made** — each name in class colour with its value and the same `SR` / `99` /
+`late` tags the live roll list uses. Hovering an item shows its tooltip.
+
+A roll is only ever counted for one item: anything seen while a roll is open
+belongs to that item, so announcing a second item straight after the first can
+never inherit its rolls.
+
+The log keeps the most recent 50 rolls and survives logout. `/sr history` opens
+the same window, `/sr history clear` wipes it.
+
+Once a roll is announced **both windows stay put** until the roll ends — either
+the timer runs out, or you press **Finish**. Neither the roll list nor the
+announce panel it docks to can be closed by Escape or by anything else, and
+announcing a second item is refused while one is live, so two rolls can never
+overlap and no collected rolls are thrown away. Once it ends, **Finish** becomes
+**Close** and both windows are free again.
+
+`/sr cancel` abandons a roll without a winner, for when the wrong item was
+announced. It is a typed command rather than a button so it cannot be misclicked
+during a roll.
+
+The roll window **docks under the announce panel** when that panel is open, so
+the two read as one window — drag the announce panel to move both. Announcing
+from the loot pop-up leaves the announce panel closed, and then the roll window
+stands alone on its own remembered position.
+
+The countdown length is the **sec** box on the announce panel (5–300), or
+`/sr rolltime N`.
+
 ## Commands
 
 | Command | Does |
@@ -112,6 +175,11 @@ Warglaive of Azzinoth, 32837, Nymorr, Nymorr, Illidan
 | `/sr` | Open the reserve list |
 | `/sr roll [item]` | Open the announce panel, optionally pre-filled |
 | `/sr show` / `/sr hide` | Show or hide the launcher bar |
+| `/sr finish` | End the running roll now |
+| `/sr cancel` | Abandon the running roll |
+| `/sr rolltime N` | Seconds the roll window stays open (default 30) |
+| `/sr history` | Open the roll history window (`clear` to wipe it) |
+| `/sr tracking` | Toggle roll tracking |
 | `/sr export` | Copy the reserve list back out |
 | `/sr scan` | Check your bags against the list |
 | `/sr loot` | Re-check the open loot window |
@@ -145,7 +213,10 @@ Only `SoftReserveTracker/` is deployed to the client.
 | `SoftReserveTracker/Modules/LootScan.lua` | Loot window, group-loot roll and bag scanning |
 | `SoftReserveTracker/Modules/ListPanel.lua` | Reserve list panel and the import/export sub-panel |
 | `SoftReserveTracker/Modules/RollPanel.lua` | Manual announce panel |
+| `SoftReserveTracker/Modules/RollTracker.lua` | Roll countdown, roll collection, winner, log |
+| `SoftReserveTracker/Modules/HistoryPanel.lua` | Roll history window |
 | `SoftReserveTracker/Modules/Minimap.lua` | Minimap button |
+| `SoftReserveTracker/Modules/Launcher.lua` | On-screen launcher bar |
 | `SoftReserveTracker/Modules/Slash.lua` | `/sr` commands |
 | `input/` | Raw material from the human. Read-only. Not shipped. |
 | `docs/` | Port map and design notes. Not shipped. |

@@ -15,6 +15,12 @@ local function Usage()
 	line("",           "open the reserve list")
 	line("roll [item]", "open the announce panel")
 	line("show / hide", "show or hide the launcher bar")
+	line("finish",     "end the running roll now")
+	line("cancel",     "abandon the running roll")
+	line("rolltime N", "seconds the roll window stays open")
+	line("history",    "recent rolls and who won them")
+	line("history clear", "wipe the roll log")
+	line("tracking",   "toggle roll tracking")
 	line("scan",       "check your bags against the reserve list")
 	line("loot",       "re-check the open loot window")
 	line("count",      "how many items are reserved")
@@ -54,6 +60,40 @@ local function HandleCommand(input)
 		else
 			SRT.ListPanel:ShowExport()
 		end
+
+	elseif cmd == "finish" then
+		if SRT.RollTracker:IsRunning() then
+			SRT.RollTracker:Finish()
+		else
+			SRT:Print("No roll is running.")
+		end
+
+	elseif cmd == "cancel" then
+		SRT.RollTracker:Cancel()
+
+	elseif cmd == "rolltime" then
+		local seconds = tonumber(rest)
+		if seconds and seconds >= 5 and seconds <= 300 then
+			SRT.db.options.rollDuration = seconds
+			SRT:Print("Roll timer set to " .. seconds .. "s.")
+		else
+			SRT:Print("Roll timer is " .. (SRT.db.options.rollDuration or 30)
+				.. "s. Use |cffffcc00/sr rolltime 30|r (5-300).")
+		end
+
+	elseif cmd == "history" or cmd == "log" then
+		if string.lower(rest or "") == "clear" then
+			SRT.RollTracker:ClearHistory()
+			SRT:Print("Roll history cleared.")
+			return
+		end
+
+		SRT.HistoryPanel:Toggle()
+
+	elseif cmd == "tracking" then
+		local o = SRT.db.options
+		o.trackRolls = not o.trackRolls
+		SRT:Print("Roll tracking " .. (o.trackRolls and "|cff00ff00on|r." or "|cffff0000off|r."))
 
 	elseif cmd == "roll" or cmd == "announce" then
 		if rest and rest ~= "" then
