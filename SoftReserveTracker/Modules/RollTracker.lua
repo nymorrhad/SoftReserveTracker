@@ -76,23 +76,35 @@ local function TierFor(isSR, high)
 	return 3
 end
 
---- Add a roll to the open session. First roll per player wins; later ones are
---- ignored so nobody can roll twice and keep the better result.
+--- How many times this player may roll: once per reserve they hold on the
+--- item, and once for everybody else. Reserving an item three times buys three
+--- rolls, which is the whole point of reserving it more than once.
+local function AllowanceFor(key)
+	local reserved = session.reservers[key] or 0
+	return reserved > 0 and reserved or 1
+end
+
+--- Add a roll to the open session, up to the player's allowance. Rolls past it
+--- are ignored, so nobody can keep rolling until they like the result.
 --- Returns true when it was actually added.
 local function AddToSession(name, roll, high, late)
-	local key = string.lower(name)
-	if session.seen[key] then return false end
-	session.seen[key] = true
+	local key  = string.lower(name)
+	local made = session.counts[key] or 0
 
-	local isSR = session.reservers[key] or false
+	if made >= AllowanceFor(key) then return false end
+	session.counts[key] = made + 1
+
+	local srCount = session.reservers[key] or 0
+	local isSR    = srCount > 0
 
 	table.insert(session.rolls, {
-		name  = name,
-		roll  = roll,
-		range = high,
-		isSR  = isSR,
-		tier  = TierFor(isSR, high),
-		late  = late or nil,
+		name    = name,
+		roll    = roll,
+		range   = high,
+		isSR    = isSR,
+		srCount = srCount,
+		tier    = TierFor(isSR, high),
+		late    = late or nil,
 	})
 
 	return true
@@ -129,7 +141,18 @@ local function DetermineWinner()
 		end
 	end
 
-	return best, tied
+	-- A multi-reserve player can hold the top score twice over. That is one
+	-- winner, not a tie, so collapse the list to distinct names.
+	local seenName, unique = {}, {}
+	for _, r in ipairs(tied) do
+		local key = string.lower(r.name)
+		if not seenName[key] then
+			seenName[key] = true
+			table.insert(unique, r)
+		end
+	end
+
+	return best, unique
 end
 
 local function AnnounceOutcome(winner, tied)
@@ -161,7 +184,7 @@ local function SnapshotRolls()
 	for _, r in ipairs(session.rolls) do
 		table.insert(out, {
 			name = r.name, roll = r.roll, tier = r.tier,
-			range = r.range, isSR = r.isSR, late = r.late,
+			range = r.range, isSR = r.isSR, srCount = r.srCount, late = r.late,
 		})
 	end
 	return out
@@ -219,17 +242,18 @@ local function CreateRow(parent, index)
 	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	row.name:SetPoint("LEFT", 4, 0)
 	row.name:SetJustifyH("LEFT")
-	row.name:SetWidth(150)
+	row.name:SetWidth(142)
 
 	row.roll = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.roll:SetPoint("RIGHT", -32, 0)
+	row.roll:SetPoint("RIGHT", -38, 0)
 	row.roll:SetJustifyH("RIGHT")
 	row.roll:SetWidth(40)
 
+	-- Wide enough for "SRx3" and "late".
 	row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	row.tag:SetPoint("RIGHT", -2, 0)
 	row.tag:SetJustifyH("RIGHT")
-	row.tag:SetWidth(28)
+	row.tag:SetWidth(34)
 
 	return row
 end
@@ -238,7 +262,13 @@ end
 --- that arrived after the result.
 local function TagFor(data)
 	if data.late then return "|cff888888late|r" end
-	if data.tier == 1 then return "|cff00ff00SR|r" end
+	if data.tier == 1 then
+		-- SRx3 explains at a glance why that name appears three times.
+		if data.srCount and data.srCount > 1 then
+			return "|cff00ff00SRx" .. data.srCount .. "|r"
+		end
+		return "|cff00ff00SR|r"
+	end
 	if data.tier == 3 then return "|cff888888" .. (data.range or 99) .. "|r" end
 	return ""
 end
@@ -400,20 +430,23 @@ function RollTracker:Start(itemLink)
 
 	local players, itemID = Data:GetPlayersForLink(itemLink)
 
+	-- Counted, not flagged: the reserve list repeats a name once per reserve,
+	-- and that count is the player's roll allowance.
 	local reservers = {}
 	if players then
 		for _, name in ipairs(players) do
-			reservers[string.lower(name)] = true
+			local key = string.lower(name)
+			reservers[key] = (reservers[key] or 0) + 1
 		end
 	end
 
 	session = {
 		link      = itemLink,
 		itemID    = itemID,
-		reservers = reservers,
+		reservers = reservers,   -- key -> number of reserves held
 		reserved  = players ~= nil,
 		rolls     = {},
-		seen      = {},
+		counts    = {},          -- key -> rolls made so far
 		endsAt    = GetTime() + (SRT.db.options.rollDuration or 30),
 	}
 

@@ -124,7 +124,10 @@ So a reserver rolling **12 beats a non-reserver rolling 98**, and any 1–100 ro
 beats any 1–99 roll. A reserver who rolls the 1–99 off-spec range is taken at
 their word and drops to tier 3.
 
-- Only the **first** roll per player counts.
+- **A player rolls once per reserve they hold.** Reserving an item three times
+  buys three rolls, tagged `SRx3`, and every one of them competes — the best of
+  them is what stands. Rolls past the allowance are ignored, so nobody can keep
+  rolling until they like the result. Everyone else gets one.
 - Only `1–100` and `1–99` are understood. Other ranges are ignored rather than
   compared against main rolls as equals.
 - A roll made in the **10 seconds before** the announce still counts — people
@@ -138,13 +141,22 @@ their word and drops to tier 3.
 
 Every finished roll is recorded, and the **RHistory** button on the reserve list
 opens the log, docked to the right edge of the list so the two move together.
-Each entry shows the item and who won it, and underneath, **every roll that was
-made** — each name in class colour with its value and the same `SR` / `99` /
-`late` tags the live roll list uses. Hovering an item shows its tooltip.
+
+Each entry is one line — the item, the winner and their roll. **Click it** to
+open up the full field: every roll that was made, each name in class colour with
+its value and the same `SR` / `SRx3` / `99` / `late` tags the live roll list
+uses. Click again to fold it away.
+
+The **search box** filters by item, by winner, or by anyone who rolled — so
+"what did Nymr roll on" is as answerable as "who won the Boots". Matches open
+automatically while a search is active, since finding an entry by a roller's
+name is no use if their roll stays folded; clearing the box restores whatever
+you had open.
 
 A roll is only ever counted for one item: anything seen while a roll is open
 belongs to that item, so announcing a second item straight after the first can
-never inherit its rolls.
+never inherit its rolls. Repeat rolls from a multi-reserve player are all listed
+individually, so you can see exactly what was rolled.
 
 The log keeps the most recent 50 rolls and survives logout. `/sr history` opens
 the same window, `/sr history clear` wipes it.

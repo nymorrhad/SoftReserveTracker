@@ -94,6 +94,33 @@ function UI:CreateCloseX(parent, target)
 	return btn
 end
 
+--- Shorten `text` until it fits `maxWidth`, appending an ellipsis.
+---
+--- `fs` must have no width set: a FontString with a width wraps onto a second
+--- line rather than overflowing, and GetStringWidth then reports the wrapped
+--- width. Wrapping inside a fixed-height row is what makes long names collide
+--- with the row beneath them.
+---
+--- Pass plain text, not an item link -- colour codes are zero width, but
+--- cutting through a |H...|h escape corrupts it. Colour the result afterwards.
+function UI:FitText(fs, text, maxWidth)
+	fs:SetText(text)
+	if fs:GetStringWidth() <= maxWidth then return text end
+
+	local low, high = 1, string.len(text)
+	while low < high do
+		local mid = math.floor((low + high + 1) / 2)
+		fs:SetText(string.sub(text, 1, mid) .. "...")
+		if fs:GetStringWidth() <= maxWidth then
+			low = mid
+		else
+			high = mid - 1
+		end
+	end
+
+	return string.sub(text, 1, low) .. "..."
+end
+
 --- The credit the WeakAura carried on each of its panels.
 function UI:CreateWatermark(parent, yOffset)
 	local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontDisable")

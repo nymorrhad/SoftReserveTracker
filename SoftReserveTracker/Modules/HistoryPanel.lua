@@ -19,46 +19,89 @@ local UI, Data = SRT.UI, SRT.Data
 local HistoryPanel = {}
 SRT.HistoryPanel = HistoryPanel
 
-local PANEL_WIDTH, PANEL_HEIGHT = 340, 420
+-- Height matches the reserve list it docks to, so the two line up as one unit.
+local PANEL_WIDTH, PANEL_HEIGHT = 340, 480
 local LINE_HEIGHT  = 14
 local LINE_WIDTH   = PANEL_WIDTH - 56
 local ENTRY_GAP    = 5
+local RIGHT_WIDTH  = 90
+local LEFT_MAX     = LINE_WIDTH - RIGHT_WIDTH - 8   -- room before the right column
+local MARKER_WIDTH = 10                             -- the "+" / "-" and its space
 
 local panel
+
+-- Which entries are opened up, keyed by the entry itself so the state follows
+-- the right roll as newer ones push it down the list. Weak keys, so entries
+-- dropped off the end of the log do not linger here.
+local expanded = setmetatable({}, { __mode = "k" })
+
+local UpdateList   -- forward declaration: the click handler below calls it
+
+--- An item link carries its name in brackets and its quality as a colour code.
+--- The history shows the name alone, so it can be shortened without cutting
+--- through the link's escape sequence. Returns name, colour.
+local function ItemLabel(link)
+	if not link then return "?", nil end
+	local name = string.match(link, "%[(.-)%]")
+	local colour = string.match(link, "|c(%x%x%x%x%x%x%x%x)")
+	return name or link, colour
+end
+
+--- Search covers the item, the winner and everyone who rolled, so "what did
+--- Nymr roll on" is as answerable as "who won the Boots".
+local function EntryMatches(entry, needle)
+	if needle == "" then return true end
+
+	local name = ItemLabel(entry.link)
+	if string.find(string.lower(name), needle, 1, true) then return true end
+
+	if entry.winner and string.find(string.lower(entry.winner), needle, 1, true) then
+		return true
+	end
+
+	for _, roll in ipairs(entry.rolls or {}) do
+		if string.find(string.lower(roll.name), needle, 1, true) then return true end
+	end
+
+	return false
+end
 
 local function CreateLine(parent)
 	local line = CreateFrame("Button", nil, parent)
 	UI:SetSize(line, LINE_WIDTH, LINE_HEIGHT)
 
+	-- No width on the left text: it is fitted to LEFT_MAX instead, so a long
+	-- item name is cut short rather than wrapping into the row below.
 	line.left = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	line.left:SetPoint("LEFT", 0, 0)
 	line.left:SetJustifyH("LEFT")
-	line.left:SetWidth(LINE_WIDTH - 92)
 
 	line.right = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	line.right:SetPoint("RIGHT", 0, 0)
 	line.right:SetJustifyH("RIGHT")
-	line.right:SetWidth(90)
+	line.right:SetWidth(RIGHT_WIDTH)
 
-	-- Only entry headers carry an item link; roll lines leave it nil.
-	line:SetScript("OnEnter", function(self)
-		if self.itemLink then
-			GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-			GameTooltip:SetHyperlink(self.itemLink)
-			GameTooltip:Show()
+	-- Only entry headers carry an entry; roll lines leave it nil and are inert.
+	line:SetScript("OnClick", function(self)
+		if not self.entry then return end
+		if expanded[self.entry] then
+			expanded[self.entry] = nil
+		else
+			expanded[self.entry] = true
 		end
+		UpdateList()
 	end)
-	line:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 	return line
 end
 
-local function UpdateList()
+function UpdateList()
 	local f = panel
 	if not f then return end
 
 	local history = SRT.RollTracker:GetHistory()
-	local y, used = -4, 0
+	local needle  = string.lower(f.searchBox and f.searchBox:GetText() or "")
+	local y, used, shown = -4, 0, 0
 
 	local function NextLine()
 		used = used + 1
@@ -67,7 +110,7 @@ local function UpdateList()
 			line = CreateLine(f.content)
 			f.lines[used] = line
 		end
-		line.itemLink = nil
+		line.entry = nil
 		line:ClearAllPoints()
 		line:SetPoint("TOPLEFT", f.content, "TOPLEFT", 4, y)
 		line:Show()
@@ -76,9 +119,21 @@ local function UpdateList()
 	end
 
 	for _, entry in ipairs(history) do
+	  if EntryMatches(entry, needle) then
+		shown = shown + 1
+
 		local head = NextLine()
-		head.itemLink = entry.link
-		head.left:SetText(entry.link or "?")
+		head.entry = entry
+
+		-- A search opens what it finds: matching on a roller's name is no use
+		-- if their roll stays folded away. Manual state is untouched, so
+		-- clearing the box restores whatever was open before.
+		local open = expanded[entry] or needle ~= ""
+		local name, colour = ItemLabel(entry.link)
+		local fitted = UI:FitText(head.left, name, LEFT_MAX - MARKER_WIDTH)
+
+		head.left:SetText("|cff888888" .. (open and "-" or "+") .. "|r "
+			.. (colour and ("|c" .. colour) or "") .. fitted .. (colour and "|r" or ""))
 
 		if entry.tie then
 			head.right:SetText("|cffff8800tie " .. (entry.winnerRoll or "?") .. "|r")
@@ -89,28 +144,47 @@ local function UpdateList()
 			head.right:SetText("|cff888888no rolls|r")
 		end
 
-		for _, roll in ipairs(entry.rolls or {}) do
-			local line = NextLine()
-			line.left:SetText("    " .. Data:ColorName(roll.name))
-			line.right:SetText("|cffffffff" .. roll.roll .. "|r  "
-				.. SRT.RollTracker:RollTag(roll))
-		end
+		-- Collapsed by default: the item and who won it is the answer most of
+		-- the time, and the full field is one click away when it is disputed.
+		if open then
+			for _, roll in ipairs(entry.rolls or {}) do
+				local line = NextLine()
+				local fittedName = UI:FitText(line.left, "    " .. roll.name, LEFT_MAX)
 
-		y = y - ENTRY_GAP
+				-- Refitted plain, then recoloured: the class colour is applied
+				-- to the name only, and indentation must survive the fit.
+				line.left:SetText("    " .. Data:ColorName(
+					string.sub(fittedName, 5)))
+				line.right:SetText("|cffffffff" .. roll.roll .. "|r  "
+					.. SRT.RollTracker:RollTag(roll))
+			end
+			y = y - ENTRY_GAP
+		end
+	  end
 	end
 
 	for i = used + 1, #f.lines do
 		f.lines[i]:Hide()
 	end
 
-	if #history == 0 then
+	if shown == 0 then
+		if #history == 0 then
+			f.emptyText:SetText("|cff888888No rolls recorded yet.|r")
+		else
+			f.emptyText:SetText("|cff888888No results for '" .. needle .. "'.|r")
+		end
 		f.emptyText:Show()
 	else
 		f.emptyText:Hide()
 	end
 
 	f.content:SetHeight(math.abs(y) + 10)
-	f.title:SetText("Roll History (" .. #history .. ")")
+
+	if needle == "" then
+		f.title:SetText("Roll History (" .. #history .. ")")
+	else
+		f.title:SetText("Roll History (" .. shown .. "/" .. #history .. ")")
+	end
 end
 
 --- Hang the history off the right edge of the reserve list, so the two read as
@@ -147,9 +221,44 @@ local function CreatePanel()
 		if not self.docked then UI:SavePosition(self, "history") end
 	end)
 
+	local searchBox = CreateFrame("EditBox", nil, f)
+	UI:SetSize(searchBox, PANEL_WIDTH - 24, 22)
+	searchBox:SetPoint("TOP", 0, -38)
+	searchBox:SetFontObject(GameFontHighlightSmall)
+	searchBox:SetAutoFocus(false)
+	searchBox:SetTextInsets(8, 8, 0, 0)
+	searchBox:SetBackdrop(UI.backdrop)
+	searchBox:SetBackdropColor(0.05, 0.05, 0.05, 1)
+	searchBox:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+	f.searchBox = searchBox
+
+	local hint = searchBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hint:SetPoint("LEFT", 8, 0)
+	hint:SetText("Search item, winner or roller...")
+
+	local function UpdateHint()
+		if searchBox:GetText() == "" and not searchBox:HasFocus() then
+			hint:Show()
+		else
+			hint:Hide()
+		end
+	end
+
+	searchBox:SetScript("OnEditFocusGained", UpdateHint)
+	searchBox:SetScript("OnEditFocusLost", UpdateHint)
+	searchBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	searchBox:SetScript("OnEscapePressed", function(self)
+		self:SetText("")
+		self:ClearFocus()
+	end)
+	searchBox:SetScript("OnTextChanged", function()
+		UpdateHint()
+		UpdateList()
+	end)
+
 	local sf = CreateFrame("ScrollFrame", "SoftReserveTrackerHistoryScroll", f,
 		"UIPanelScrollFrameTemplate")
-	sf:SetPoint("TOPLEFT", 12, -40)
+	sf:SetPoint("TOPLEFT", 12, -68)
 	sf:SetPoint("BOTTOMRIGHT", -32, 38)
 
 	local content = CreateFrame("Frame", nil, sf)
@@ -182,6 +291,8 @@ end
 function HistoryPanel:Show()
 	local f = CreatePanel()
 	Dock(f)
+	f.searchBox:SetText("")
+	f.searchBox:ClearFocus()
 	f:Show()
 	UpdateList()
 end
