@@ -20,28 +20,28 @@ Every row below is a direct port. Nothing here is invented.
 
 | # | Behaviour | WeakAura origin | Addon location |
 |---|---|---|---|
-| 1 | `FormatSR` — collapse repeated names into `Name (xN)`, preserving first-seen order | `main/actions` init + duplicated in `main/trigger` | [Data:Format](Modules/Data.lua) |
-| 2 | Reserve lookup: item ID first, lowercase item name second | `main/trigger`, all four branches | [Data:GetPlayers / GetPlayersForLink](Modules/Data.lua) |
-| 3 | `LOOT_OPENED` → scan every loot slot, dedupe by item ID, show pop-up | `main/trigger` `LOOT_OPENED` branch | [LootScan OnLootOpened](Modules/LootScan.lua) |
-| 4 | `LOOT_CLOSED` → drop cached matches and pending roll matches | `main/trigger` `LOOT_CLOSED` branch | [LootScan OnLootClosed](Modules/LootScan.lua) |
-| 5 | `START_LOOT_ROLL` → collect reserved roll items, skip duplicates by link | `main/trigger` `START_LOOT_ROLL` branch | [LootScan OnStartLootRoll](Modules/LootScan.lua) |
-| 6 | 0.3s batching so several simultaneous rolls produce one pop-up | `WA_SR_RollTimerFrame` OnUpdate in `main/actions` | `SRT:Debounce("rollBatch", 0.3, …)` in [LootScan](Modules/LootScan.lua) |
-| 7 | `WA_SR_TEST` → scan bags 0–4 and pop up any reserved items | `main/trigger` `WA_SR_TEST` branch | [LootScan:ScanBags](Modules/LootScan.lua), `/sr scan` |
-| 8 | `WA_SR_COMMAND` → `Roll: [item] >> SR: names` to RAID_WARNING / PARTY / SAY | `main/trigger` `WA_SR_COMMAND` branch | [Announce:AnnounceItem](Modules/Announce.lua) |
-| 9 | Announce permission: solo always, otherwise leader / assist / master looter | `HasAnnouncePermissions` in `main/trigger` | [Announce:HasPermission](Modules/Announce.lua) |
-| 10 | Loot pop-up: one row per item, icon + link + `SR:` names + per-row Roll button, draggable, item tooltip on icon hover | `WA_ShowSR_LootPopup` in `main/actions` | [Modules/PopupFrame.lua](Modules/PopupFrame.lua) |
-| 11 | Reserve list panel: searchable by item **or** player, live item count in the title, tooltips per row | `visual_buttons/List/actions` | [Modules/ListPanel.lua](Modules/ListPanel.lua) |
-| 12 | Import sub-panel: `ItemName, ItemID, Player1, Player2…`, one line per item, repeated ID appends, Save / Clear / Cancel | `btnSave` / `btnClear` in `visual_buttons/List/actions` | [Data:Import](Modules/Data.lua) + [ListPanel CreateImportFrame](Modules/ListPanel.lua) |
-| 13 | "Click here to paste" placeholder, hides on focus | `pasteHint` in `visual_buttons/List/actions` | [ListPanel](Modules/ListPanel.lua) |
-| 14 | Roll panel: drop an item onto the box, "Announce SR", Escape closes | `visual_buttons/RollSR/actions` | [Modules/RollPanel.lua](Modules/RollPanel.lua) |
-| 15 | Flat dark backdrop + hover/press button styling used by every panel | repeated `flatBackdrop` / `CreateFlatButton` in three blocks | [Modules/UI.lua](Modules/UI.lua) |
-| 16 | "by Nymorr" watermark on the pop-up and the list | `main/actions`, `visual_buttons/List/actions` | [UI:CreateWatermark](Modules/UI.lua) |
+| 1 | `FormatSR` — collapse repeated names into `Name (xN)`, preserving first-seen order | `main/actions` init + duplicated in `main/trigger` | [Data:Format](../SoftReserveTracker/Modules/Data.lua) |
+| 2 | Reserve lookup: item ID first, lowercase item name second | `main/trigger`, all four branches | [Data:GetPlayers / GetPlayersForLink](../SoftReserveTracker/Modules/Data.lua) |
+| 3 | `LOOT_OPENED` → scan every loot slot, dedupe by item ID, show pop-up | `main/trigger` `LOOT_OPENED` branch | [LootScan OnLootOpened](../SoftReserveTracker/Modules/LootScan.lua) |
+| 4 | `LOOT_CLOSED` → drop cached matches and pending roll matches | `main/trigger` `LOOT_CLOSED` branch | [LootScan OnLootClosed](../SoftReserveTracker/Modules/LootScan.lua) |
+| 5 | `START_LOOT_ROLL` → collect reserved roll items, skip duplicates by link | `main/trigger` `START_LOOT_ROLL` branch | [LootScan OnStartLootRoll](../SoftReserveTracker/Modules/LootScan.lua) |
+| 6 | 0.3s batching so several simultaneous rolls produce one pop-up | `WA_SR_RollTimerFrame` OnUpdate in `main/actions` | `SRT:Debounce("rollBatch", 0.3, …)` in [LootScan](../SoftReserveTracker/Modules/LootScan.lua) |
+| 7 | `WA_SR_TEST` → scan bags 0–4 and pop up any reserved items | `main/trigger` `WA_SR_TEST` branch | [LootScan:ScanBags](../SoftReserveTracker/Modules/LootScan.lua), `/sr scan` |
+| 8 | `WA_SR_COMMAND` → `Roll: [item] >> SR: names` to RAID_WARNING / PARTY / SAY | `main/trigger` `WA_SR_COMMAND` branch | [Announce:AnnounceItem](../SoftReserveTracker/Modules/Announce.lua) |
+| 9 | Announce permission: solo always, otherwise leader / assist / master looter | `HasAnnouncePermissions` in `main/trigger` | [Announce:HasPermission](../SoftReserveTracker/Modules/Announce.lua) |
+| 10 | Loot pop-up: one row per item, icon + link + `SR:` names + per-row Roll button, draggable, item tooltip on icon hover | `WA_ShowSR_LootPopup` in `main/actions` | [Modules/PopupFrame.lua](../SoftReserveTracker/Modules/PopupFrame.lua) |
+| 11 | Reserve list panel: searchable by item **or** player, live item count in the title, tooltips per row | `visual_buttons/List/actions` | [Modules/ListPanel.lua](../SoftReserveTracker/Modules/ListPanel.lua) |
+| 12 | Import sub-panel: `ItemName, ItemID, Player1, Player2…`, one line per item, repeated ID appends, Save / Clear / Cancel | `btnSave` / `btnClear` in `visual_buttons/List/actions` | [Data:Import](../SoftReserveTracker/Modules/Data.lua) + [ListPanel CreateImportFrame](../SoftReserveTracker/Modules/ListPanel.lua) |
+| 13 | "Click here to paste" placeholder, hides on focus | `pasteHint` in `visual_buttons/List/actions` | [ListPanel](../SoftReserveTracker/Modules/ListPanel.lua) |
+| 14 | Roll panel: drop an item onto the box, "Announce SR", Escape closes | `visual_buttons/RollSR/actions` | [Modules/RollPanel.lua](../SoftReserveTracker/Modules/RollPanel.lua) |
+| 15 | Flat dark backdrop + hover/press button styling used by every panel | repeated `flatBackdrop` / `CreateFlatButton` in three blocks | [Modules/UI.lua](../SoftReserveTracker/Modules/UI.lua) |
+| 16 | "by Nymorr" watermark on the pop-up and the list | `main/actions`, `visual_buttons/List/actions` | [UI:CreateWatermark](../SoftReserveTracker/Modules/UI.lua) |
 
 ### Ported, but it never actually ran in the aura
 
 | # | Behaviour | Note |
 |---|---|---|
-| 17 | `AnnounceDropReport` — `--- SR Drop Report ---` followed by one line per reserved drop, permission-gated, 10s cooldown | Fully written in `main/trigger` but **not called from any branch**, so it was dead code. Ported as [Announce:ReportDrops](Modules/Announce.lua), wired to `LOOT_OPENED`, and gated behind the `autoReport` option which defaults to **off**. `/sr autoreport` enables it. |
+| 17 | `AnnounceDropReport` — `--- SR Drop Report ---` followed by one line per reserved drop, permission-gated, 10s cooldown | Fully written in `main/trigger` but **not called from any branch**, so it was dead code. Ported as [Announce:ReportDrops](../SoftReserveTracker/Modules/Announce.lua), wired to `LOOT_OPENED`, and gated behind the `autoReport` option which defaults to **off**. `/sr autoreport` enables it. |
 
 ---
 
@@ -68,13 +68,13 @@ Labelled as new per the working agreement.
 
 | # | Feature | Where |
 |---|---|---|
-| N1 | Persistent reserve list across sessions | [Core.lua](Core.lua), [Data.lua](Modules/Data.lua) |
-| N2 | `/sr` command set — `list`, `roll`, `scan`, `loot`, `count`, `clear`, `minimap`, `autoreport`, `popup`, `debug` | [Modules/Slash.lua](Modules/Slash.lua) |
-| N3 | Minimap button (left-click list, right-click roll panel, draggable). Replaces the aura's two always-active icon regions, which have no addon equivalent. | [Modules/Minimap.lua](Modules/Minimap.lua) |
-| N4 | **Export** — renders the stored list back into the import format for copying out. The aura was import-only. | [Data:Export](Modules/Data.lua), Export button |
-| N5 | Shift-click an item link into the roll box (wraps `ChatEdit_InsertLink`) | [Modules/RollPanel.lua](Modules/RollPanel.lua) |
-| N6 | Import feedback: item count, reserve count and skipped-line count | [ListPanel](Modules/ListPanel.lua) |
-| N7 | Escape closes the panels (`UISpecialFrames`); panels are clamped to screen | [UI.lua](Modules/UI.lua) |
+| N1 | Persistent reserve list across sessions | [Core.lua](../SoftReserveTracker/Core.lua), [Data.lua](../SoftReserveTracker/Modules/Data.lua) |
+| N2 | `/sr` command set — `list`, `roll`, `scan`, `loot`, `count`, `clear`, `minimap`, `autoreport`, `popup`, `debug` | [Modules/Slash.lua](../SoftReserveTracker/Modules/Slash.lua) |
+| N3 | Minimap button (left-click list, right-click roll panel, draggable). Replaces the aura's two always-active icon regions, which have no addon equivalent. | [Modules/Minimap.lua](../SoftReserveTracker/Modules/Minimap.lua) |
+| N4 | **Export** — renders the stored list back into the import format for copying out. The aura was import-only. | [Data:Export](../SoftReserveTracker/Modules/Data.lua), Export button |
+| N5 | Shift-click an item link into the roll box (wraps `ChatEdit_InsertLink`) | [Modules/RollPanel.lua](../SoftReserveTracker/Modules/RollPanel.lua) |
+| N6 | Import feedback: item count, reserve count and skipped-line count | [ListPanel](../SoftReserveTracker/Modules/ListPanel.lua) |
+| N7 | Escape closes the panels (`UISpecialFrames`); panels are clamped to screen | [UI.lua](../SoftReserveTracker/Modules/UI.lua) |
 | N8 | Options for the pop-up and the auto-report | `db.options` |
 
 ---
@@ -82,7 +82,7 @@ Labelled as new per the working agreement.
 ## 4. 3.3.5a API notes for this port
 
 - **No `C_Timer`.** `SRT:After` / `SRT:Debounce` are a single shared `OnUpdate`
-  driver in [Core.lua](Core.lua). This replaces the aura's dedicated
+  driver in [Core.lua](../SoftReserveTracker/Core.lua). This replaces the aura's dedicated
   `WA_SR_RollTimerFrame`.
 - **No `WeakAuras.ScanEvents`.** The internal events `WA_SR_COMMAND` and
   `WA_SR_TEST` became `SRT:SendMessage("SR_ANNOUNCE_ITEM", link)` and a direct

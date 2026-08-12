@@ -20,15 +20,27 @@ Built for ChromieCraft / AzerothCore. No library dependencies.
 
 ## Installing
 
-The repo *is* the addon folder, so link it into the client:
+The shippable addon is the `SoftReserveTracker/` folder — everything else in
+this repo is source material and notes that the client never sees.
+
+**Copy** it into your AddOns directory:
 
 ```bash
-cmd //c mklink /J "D:\wotlk-chromie\wotlk-chromie\Interface\AddOns\SoftReserveTracker" "D:\wotlk-chromie-addon"
+cp -r SoftReserveTracker "D:/wotlk-chromie/wotlk-chromie/Interface/AddOns/"
 ```
 
-The junction name must be `SoftReserveTracker` so it matches
-`SoftReserveTracker.toc`. Then `/reload` (or restart if the client was already
-running when the link was made).
+**Or link** it, if you want to edit here and `/reload` in game:
+
+```bash
+cmd //c mklink /J "D:\wotlk-chromie\wotlk-chromie\Interface\AddOns\SoftReserveTracker" "D:\wotlk-chromie-addon\SoftReserveTracker"
+```
+
+Either way the folder in AddOns must be named exactly `SoftReserveTracker`, so
+it matches `SoftReserveTracker.toc` — 3.3.5 will not load an addon whose `.toc`
+filename differs from its folder name.
+
+Restart the client if it was running when you installed; `/reload` alone will
+not pick up a newly added addon.
 
 ## Importing reserves
 
@@ -68,20 +80,24 @@ The minimap button is left-click for the list, right-click for the roll panel.
 
 ## Layout
 
+Only `SoftReserveTracker/` is deployed to the client.
+
 | Path | Holds |
 |---|---|
-| `Core.lua` | Namespace, event dispatch, message bus, timers, saved variables |
-| `Modules/UI.lua` | Shared backdrop, buttons, panel factory, position saving |
-| `Modules/Data.lua` | Reserve list storage, import/export, `(xN)` formatting |
-| `Modules/Announce.lua` | Permissions, channel selection, chat output |
-| `Modules/PopupFrame.lua` | The loot pop-up |
-| `Modules/LootScan.lua` | Loot window, group-loot roll and bag scanning |
-| `Modules/ListPanel.lua` | Reserve list panel and the import/export sub-panel |
-| `Modules/RollPanel.lua` | Manual announce panel |
-| `Modules/Minimap.lua` | Minimap button |
-| `Modules/Slash.lua` | `/sr` commands |
-| `input/` | Raw material from the human. Read-only. |
-| `docs/` | Port map and design notes |
+| `SoftReserveTracker/` | **The addon.** This is what goes in `Interface\AddOns\`. |
+| `SoftReserveTracker/SoftReserveTracker.toc` | Load order and metadata |
+| `SoftReserveTracker/Core.lua` | Namespace, event dispatch, message bus, timers, saved variables |
+| `SoftReserveTracker/Modules/UI.lua` | Shared backdrop, buttons, panel factory, position saving |
+| `SoftReserveTracker/Modules/Data.lua` | Reserve list storage, import/export, `(xN)` formatting |
+| `SoftReserveTracker/Modules/Announce.lua` | Permissions, channel selection, chat output |
+| `SoftReserveTracker/Modules/PopupFrame.lua` | The loot pop-up |
+| `SoftReserveTracker/Modules/LootScan.lua` | Loot window, group-loot roll and bag scanning |
+| `SoftReserveTracker/Modules/ListPanel.lua` | Reserve list panel and the import/export sub-panel |
+| `SoftReserveTracker/Modules/RollPanel.lua` | Manual announce panel |
+| `SoftReserveTracker/Modules/Minimap.lua` | Minimap button |
+| `SoftReserveTracker/Modules/Slash.lua` | `/sr` commands |
+| `input/` | Raw material from the human. Read-only. Not shipped. |
+| `docs/` | Port map and design notes. Not shipped. |
 
 Errors need `BugSack` / `!BugGrabber` to be visible — both are already in the
 client.
