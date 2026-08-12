@@ -18,6 +18,7 @@ Modules\ListPanel.lua
 Modules\RollPanel.lua
 Modules\RollTracker.lua
 Modules\HistoryPanel.lua
+Modules\Trade.lua
 Modules\Minimap.lua
 Modules\Launcher.lua
 Modules\Slash.lua

@@ -70,6 +70,8 @@ local defaults = {
 		announceWinner = true,   -- call the outcome in chat when the timer ends
 		earlyRollWindow = 10,    -- seconds before the announce that a roll still counts
 		historyLimit    = 50,    -- rolls kept in the log
+		autoFillTrade      = true,  -- drop owed items into an opened trade window
+		autoMarkDelivered  = true,  -- mark the log when a trade completes
 	},
 	minimap = {
 		hide  = false,

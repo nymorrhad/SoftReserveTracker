@@ -82,8 +82,17 @@ local function CreateLine(parent)
 	line.right:SetWidth(RIGHT_WIDTH)
 
 	-- Only entry headers carry an entry; roll lines leave it nil and are inert.
-	line:SetScript("OnClick", function(self)
+	line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	line:SetScript("OnClick", function(self, button)
 		if not self.entry then return end
+
+		if button == "RightButton" then
+			if not SRT.RollTracker:ToggleDelivered(self.entry) then
+				SRT:Print("Nothing to deliver for that one.")
+			end
+			return   -- the toggle refreshes the list itself
+		end
+
 		if expanded[self.entry] then
 			expanded[self.entry] = nil
 		else
@@ -132,14 +141,22 @@ function UpdateList()
 		local name, colour = ItemLabel(entry.link)
 		local fitted = UI:FitText(head.left, name, LEFT_MAX - MARKER_WIDTH)
 
+		-- Delivered entries are dimmed rather than hidden: the log is still the
+		-- record of what happened, it just stops asking for attention.
+		local delivered = entry.delivered
+		local itemColour = delivered and "|cff666666" or (colour and ("|c" .. colour) or "")
+
 		head.left:SetText("|cff888888" .. (open and "-" or "+") .. "|r "
-			.. (colour and ("|c" .. colour) or "") .. fitted .. (colour and "|r" or ""))
+			.. itemColour .. fitted .. ((itemColour ~= "") and "|r" or ""))
 
 		if entry.tie then
 			head.right:SetText("|cffff8800tie " .. (entry.winnerRoll or "?") .. "|r")
 		elseif entry.winner then
-			head.right:SetText(Data:ColorName(entry.winner)
-				.. " |cffffcc00" .. (entry.winnerRoll or "?") .. "|r")
+			local who  = delivered and ("|cff666666" .. entry.winner .. "|r")
+				or Data:ColorName(entry.winner)
+			local roll = (delivered and "|cff666666" or "|cffffcc00")
+				.. (entry.winnerRoll or "?") .. "|r"
+			head.right:SetText(who .. " " .. roll)
 		else
 			head.right:SetText("|cff888888no rolls|r")
 		end
@@ -180,11 +197,13 @@ function UpdateList()
 
 	f.content:SetHeight(math.abs(y) + 10)
 
-	if needle == "" then
-		f.title:SetText("Roll History (" .. #history .. ")")
-	else
-		f.title:SetText("Roll History (" .. shown .. "/" .. #history .. ")")
-	end
+	local counts = (needle == "") and ("(" .. #history .. ")")
+		or ("(" .. shown .. "/" .. #history .. ")")
+
+	local owed = #SRT.RollTracker:GetOwed()
+	local owedText = (owed > 0) and ("  |cffff8800" .. owed .. " owed|r") or ""
+
+	f.title:SetText("Roll History " .. counts .. owedText)
 end
 
 --- Hang the history off the right edge of the reserve list, so the two read as
@@ -256,9 +275,15 @@ local function CreatePanel()
 		UpdateList()
 	end)
 
+	-- The item tooltip used to carry this hint; with tooltips gone it needs a
+	-- line of its own, or right-click is undiscoverable.
+	local hintLine = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	hintLine:SetPoint("TOP", 0, -64)
+	hintLine:SetText("left-click to show rolls  .  right-click to mark delivered")
+
 	local sf = CreateFrame("ScrollFrame", "SoftReserveTrackerHistoryScroll", f,
 		"UIPanelScrollFrameTemplate")
-	sf:SetPoint("TOPLEFT", 12, -68)
+	sf:SetPoint("TOPLEFT", 12, -82)
 	sf:SetPoint("BOTTOMRIGHT", -32, 38)
 
 	local content = CreateFrame("Frame", nil, sf)
@@ -279,6 +304,10 @@ local function CreatePanel()
 		SRT.RollTracker:ClearHistory()
 		SRT:Print("Roll history cleared.")
 	end)
+
+	local btnDeliver = UI:CreateFlatButton(f, "Deliveries", 90, 20)
+	btnDeliver:SetPoint("BOTTOM", 0, 10)
+	btnDeliver:SetScript("OnClick", function() SRT.Trade:TogglePanel() end)
 
 	local btnClose = UI:CreateFlatButton(f, "Close", 90, 20)
 	btnClose:SetPoint("BOTTOMRIGHT", -12, 10)

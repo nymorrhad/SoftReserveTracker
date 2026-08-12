@@ -225,6 +225,51 @@ function RollTracker:GetHistory()
 	return SRT.db and SRT.db.history or {}
 end
 
+-- ---------------------------------------------------------------------------
+-- Delivery
+-- ---------------------------------------------------------------------------
+
+--- Only a clean win can be owed to anyone. A tie is a call to reroll, not a
+--- result, and an item nobody rolled for was never won.
+function RollTracker:IsDeliverable(entry)
+	return (entry and entry.winner and not entry.tie) and true or false
+end
+
+function RollTracker:SetDelivered(entry, delivered)
+	if not self:IsDeliverable(entry) then return false end
+
+	if delivered then
+		entry.delivered   = true
+		entry.deliveredAt = time()
+	else
+		entry.delivered   = nil
+		entry.deliveredAt = nil
+	end
+
+	SRT:SendMessage("SR_HISTORY_CHANGED")
+	return true
+end
+
+function RollTracker:ToggleDelivered(entry)
+	return self:SetDelivered(entry, not (entry and entry.delivered))
+end
+
+--- Items that were won and have not been handed over yet, oldest first so the
+--- longest-outstanding debt reads first.
+function RollTracker:GetOwed()
+	local owed = {}
+	local history = self:GetHistory()
+
+	for i = #history, 1, -1 do
+		local entry = history[i]
+		if self:IsDeliverable(entry) and not entry.delivered then
+			table.insert(owed, entry)
+		end
+	end
+
+	return owed
+end
+
 function RollTracker:ClearHistory()
 	if SRT.db then wipe(SRT.db.history) end
 	SRT:SendMessage("SR_HISTORY_CHANGED")

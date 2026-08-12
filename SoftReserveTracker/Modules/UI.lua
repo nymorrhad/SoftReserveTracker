@@ -55,8 +55,10 @@ end
 -- Widgets
 -- ---------------------------------------------------------------------------
 
-function UI:CreateFlatButton(parent, text, width, height)
-	local btn = CreateFrame("Button", nil, parent)
+--- `template` is optional, for buttons that need a secure template. The styling
+--- scripts below are all insecure and cosmetic, so they coexist with one.
+function UI:CreateFlatButton(parent, text, width, height, template)
+	local btn = CreateFrame("Button", nil, parent, template)
 	self:SetSize(btn, width, height)
 	btn:SetBackdrop(self.backdrop)
 	btn:SetBackdropColor(0.15, 0.15, 0.15, 1)

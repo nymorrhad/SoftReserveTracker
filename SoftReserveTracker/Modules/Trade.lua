@@ -1,0 +1,566 @@
+--[[--------------------------------------------------------------------------
+    Soft Reserve Tracker -- trade assistance
+
+    Handing out what people won: a list of what is still owed, the item dropped
+    into the trade window for you when you open a trade with the winner, and the
+    log marked delivered when the trade goes through.
+
+    New in the addon.
+
+    What this deliberately does NOT do, because it cannot:
+
+      * Press Accept. Completing a trade is protected; only you can do that.
+      * Work during combat. Moving items is blocked by combat lockdown, so
+        auto-fill stands down and says so. The owed list is only data and keeps
+        working regardless.
+      * Assume it may open a trade or change your target. Both are feature
+        detected and wrapped in pcall, so a client that refuses them degrades to
+        "open the trade yourself" instead of erroring.
+
+    3.3.5a notes:
+      * Trade slots are GetTradePlayerItemLink / ClickTradeButton; there is no
+        C_TradeInfo.
+      * The trade partner is the "NPC" unit token, with the recipient font
+        string as a fallback.
+      * UI_INFO_MESSAGE carries the message as the first argument here, where
+        later clients pass a type first. Both shapes are handled.
+----------------------------------------------------------------------------]]
+
+local SRT = SoftReserveTracker
+local UI, Data = SRT.UI, SRT.Data
+
+local Trade = {}
+SRT.Trade = Trade
+
+local PANEL_WIDTH  = 300
+local ROW_HEIGHT   = 18
+local MAX_ROWS     = 12
+local HEADER_SPACE = 34
+local FOOTER_SPACE = 30
+
+local panel
+
+-- Everything the addon needs but might not be allowed to use.
+local canUse      = type(UseContainerItem) == "function"
+local canPickup   = type(PickupContainerItem) == "function"
+local canClick    = type(ClickTradeButton) == "function"
+local canInitiate = type(InitiateTrade) == "function"
+
+local TRADE_SLOTS   = 6   -- slots that actually change hands
+local NOTRADE_SLOT  = 7   -- the "will not be traded" slot, for showing an item
+
+-- Per-trade state
+local partner, bothAccepted, tradeCompleted
+local offered = {}      -- itemID -> true, frozen when both sides accept
+
+-- ---------------------------------------------------------------------------
+-- Reading the trade window
+-- ---------------------------------------------------------------------------
+
+local function PartnerName()
+	if UnitExists and UnitExists("NPC") then
+		local name = UnitName("NPC")
+		if name and name ~= "" then return name end
+	end
+
+	-- Fallback for clients where the NPC token is not populated for trades.
+	if TradeFrameRecipientNameText then
+		local name = TradeFrameRecipientNameText:GetText()
+		if name and name ~= "" then return name end
+	end
+
+	-- Last resort: whoever is targeted when a trade opens is almost always the
+	-- other side of it.
+	local target = UnitName("target")
+	if target and target ~= "" then return target end
+
+	return nil
+end
+
+local function ItemIDFromLink(link)
+	return link and tonumber(string.match(link, "item:(%d+)")) or nil
+end
+
+local function AlreadyOffered(itemID)
+	for i = 1, TRADE_SLOTS do
+		if ItemIDFromLink(GetTradePlayerItemLink(i)) == itemID then return true end
+	end
+	return false
+end
+
+--- An item the client parked in the "will not be traded" slot: it is being
+--- shown, not given, which is what it does with anything it considers bound.
+local function InNoTradeSlot(itemID)
+	return ItemIDFromLink(GetTradePlayerItemLink(NOTRADE_SLOT)) == itemID
+end
+
+local function FreeTradeSlot()
+	for i = 1, TRADE_SLOTS do
+		if not GetTradePlayerItemLink(i) then return i end
+	end
+	return nil
+end
+
+--- Put a bag item into the trade window.
+---
+--- Using a container item while a trade is open is exactly what right-clicking
+--- it in your bag does: it goes into the first free trade slot. That is far
+--- more reliable than driving the cursor by hand, but it MUST NOT run unless
+--- the trade window is genuinely open, or the item would just be used --
+--- eaten, drunk, or opened.
+local function PlaceInTrade(bag, slot)
+	if not (TradeFrame and TradeFrame:IsShown()) then
+		SRT:Debug("PlaceInTrade: trade window is not open, refusing to use the item")
+		return false
+	end
+
+	-- Naming the slot explicitly, because it is the only way to insist on a
+	-- tradeable one. UseContainerItem takes no slot and lets the client decide,
+	-- and the client drops anything it considers untradeable into the "will not
+	-- be traded" slot instead of refusing.
+	local free = FreeTradeSlot()
+	if canPickup and canClick and free then
+		PickupContainerItem(bag, slot)
+
+		-- A locked or otherwise unmovable item leaves the cursor empty, and
+		-- clicking a trade slot then would do something unintended.
+		if GetCursorInfo() then
+			ClickTradeButton(free)
+			-- If the slot refused it, the item is still on the cursor and would
+			-- be swapped away by the next pickup.
+			if GetCursorInfo() then ClearCursor() end
+			return true
+		end
+
+		SRT:Debug("PlaceInTrade: could not pick up bag " .. bag .. " slot " .. slot)
+		return false
+	end
+
+	-- Only for a client without the cursor functions at all.
+	if canUse then
+		SRT:Debug("PlaceInTrade: falling back to UseContainerItem, slot not guaranteed")
+		UseContainerItem(bag, slot)
+		return true
+	end
+
+	return false
+end
+
+local function FindInBags(itemID)
+	for bag = 0, NUM_BAG_SLOTS or 4 do
+		for slot = 1, GetContainerNumSlots(bag) do
+			if ItemIDFromLink(GetContainerItemLink(bag, slot)) == itemID then
+				return bag, slot
+			end
+		end
+	end
+	return nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Who is owed what
+-- ---------------------------------------------------------------------------
+
+--- Outstanding items won by `name`, oldest first.
+function Trade:GetOwedFor(name)
+	local out = {}
+	if not name then return out end
+
+	local lower = string.lower(name)
+	for _, entry in ipairs(SRT.RollTracker:GetOwed()) do
+		if string.lower(entry.winner or "") == lower then
+			table.insert(out, entry)
+		end
+	end
+
+	return out
+end
+
+-- ---------------------------------------------------------------------------
+-- Filling the trade
+-- ---------------------------------------------------------------------------
+
+--- Put everything `partner` is owed into the trade window, as far as the
+--- client allows. Never touches the Accept button.
+function Trade:AutoFill(manual)
+	local name = PartnerName()
+	if not name then
+		if manual then SRT:Print("No trade window open.") end
+		SRT:Debug("AutoFill: could not identify the trade partner")
+		return
+	end
+
+	local owed = self:GetOwedFor(name)
+	SRT:Debug("AutoFill: partner " .. name .. ", owed " .. #owed
+		.. " | tradeFrame=" .. tostring(TradeFrame and TradeFrame:IsShown())
+		.. " use=" .. tostring(canUse)
+		.. " pickup=" .. tostring(canPickup)
+		.. " click=" .. tostring(canClick))
+
+	if #owed == 0 then
+		if manual then
+			SRT:Print(Data:ColorName(name) .. " is not owed anything.")
+		end
+		return
+	end
+
+	SRT:Print(Data:ColorName(name) .. " is owed " .. #owed .. " item(s).")
+	for _, entry in ipairs(owed) do
+		DEFAULT_CHAT_FRAME:AddMessage("  " .. (entry.link or "?"))
+	end
+
+	if not SRT.db.options.autoFillTrade and not manual then
+		SRT:Print("|cff888888Auto-fill is off -- /sr fill to place them.|r")
+		return
+	end
+
+	if InCombatLockdown and InCombatLockdown() then
+		SRT:Print("|cff888888In combat -- items cannot be moved. Place them yourself.|r")
+		return
+	end
+
+	if not (canUse or (canPickup and canClick)) then
+		SRT:Print("|cff888888This client will not let an addon place trade items.|r")
+		return
+	end
+
+	-- Picking an item up while the cursor is already holding one would swap
+	-- them and put the wrong thing somewhere unexpected.
+	if GetCursorInfo() then
+		SRT:Print("|cff888888Your cursor is holding something -- reopen the trade to auto-fill.|r")
+		return
+	end
+
+	local attempted, missing = {}, 0
+
+	for _, entry in ipairs(owed) do
+		local itemID = entry.itemID
+
+		if not itemID then
+			SRT:Debug("AutoFill: no item id recorded for " .. tostring(entry.link))
+		elseif AlreadyOffered(itemID) then
+			SRT:Debug("AutoFill: " .. itemID .. " already in the trade")
+		else
+			local bag, slot = FindInBags(itemID)
+
+			if not bag then
+				missing = missing + 1
+				SRT:Debug("AutoFill: " .. itemID .. " not found in bags")
+			elseif PlaceInTrade(bag, slot) then
+				table.insert(attempted, itemID)
+			end
+		end
+	end
+
+	-- Never leave the cursor holding loot because a step failed part way.
+	if GetCursorInfo() then ClearCursor() end
+
+	-- Slots update through TRADE_PLAYER_ITEM_CHANGED, so checking immediately
+	-- would report a failure that has simply not arrived yet.
+	if #attempted > 0 then
+		SRT:After(0.4, function()
+			local placed, bound = 0, 0
+
+			for _, itemID in ipairs(attempted) do
+				if AlreadyOffered(itemID) then
+					placed = placed + 1
+				elseif InNoTradeSlot(itemID) then
+					bound = bound + 1
+				end
+			end
+
+			if placed > 0 then
+				SRT:Print("Placed " .. placed .. " item(s) in the trade. Accept when ready.")
+			end
+
+			if bound > 0 then
+				SRT:Print("|cffff8800" .. bound
+					.. " item(s) went to the 'will not be traded' slot.|r")
+				SRT:Print("|cff888888The client will not hand them over: a soulbound item is only "
+					.. "tradeable for two hours after it drops, and only to people who were there "
+					.. "when it did.|r")
+			end
+
+			local refused = #attempted - placed - bound
+			if refused > 0 then
+				SRT:Print("|cffff8800" .. refused
+					.. " item(s) would not go in -- place them yourself.|r")
+			end
+		end)
+	end
+	if missing > 0 then
+		SRT:Print("|cffff8800" .. missing .. " owed item(s) are not in your bags.|r")
+	end
+end
+
+--- Mark everything we handed over as delivered.
+function Trade:MarkDelivered(name, ids)
+	if not name then return end
+
+	local marked = 0
+	for _, entry in ipairs(self:GetOwedFor(name)) do
+		if entry.itemID and ids[entry.itemID] then
+			SRT.RollTracker:SetDelivered(entry, true)
+			marked = marked + 1
+		end
+	end
+
+	if marked > 0 then
+		SRT:Print("Marked " .. marked .. " item(s) delivered to " .. Data:ColorName(name) .. ".")
+	end
+end
+
+--- Runs straight after the secure click has targeted `name`. By this point the
+--- targeting has either worked or the player is not reachable -- out of range,
+--- offline, or elsewhere in the world -- which is worth saying plainly, since
+--- "nothing happened" is otherwise indistinguishable from a bug.
+function Trade:AfterTarget(name)
+	if not name then return end
+
+	local target = UnitName("target")
+	if not target or string.lower(target) ~= string.lower(name) then
+		SRT:Print("Could not target " .. name .. " -- out of range or not nearby.")
+		return false
+	end
+
+	if InCombatLockdown and InCombatLockdown() then
+		SRT:Print("|cff888888Targeted " .. name .. ". Trading is blocked in combat.|r")
+		return false
+	end
+
+	if not canInitiate then
+		SRT:Print("Targeted " .. name .. " -- open the trade yourself.")
+		return false
+	end
+
+	local ok = pcall(InitiateTrade, "target")
+	if not ok then
+		SRT:Print("Targeted " .. name .. " -- the client refused to open the trade, so open it yourself.")
+		return false
+	end
+
+	return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Deliveries panel
+-- ---------------------------------------------------------------------------
+
+local function CreateRow(parent, index)
+	local row = CreateFrame("Frame", nil, parent)
+	UI:SetSize(row, PANEL_WIDTH - 20, ROW_HEIGHT)
+	row:SetPoint("TOP", 0, -(HEADER_SPACE + (index - 1) * ROW_HEIGHT))
+
+	row.item = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.item:SetPoint("LEFT", 2, 0)
+	row.item:SetJustifyH("LEFT")
+
+	row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.who:SetPoint("RIGHT", -60, 0)
+	row.who:SetJustifyH("RIGHT")
+	row.who:SetWidth(78)
+
+	-- Secure, so the click can target the winner the way a macro does.
+	-- TargetUnit and TargetByName are protected from insecure code; a
+	-- SecureActionButton running "/target Name" off a real mouse click is not.
+	row.button = UI:CreateFlatButton(row, "Trade", 54, 16, "SecureActionButtonTemplate")
+	row.button:SetPoint("RIGHT", -2, 0)
+	row.button:RegisterForClicks("AnyUp")
+	row.button:SetAttribute("type", "macro")
+
+	-- Runs after the secure targeting has happened. Opening the trade itself
+	-- has no secure equivalent, so this is the one part that depends on the
+	-- client permitting InitiateTrade.
+	row.button:SetScript("PostClick", function(self)
+		if self.winner then Trade:AfterTarget(self.winner) end
+	end)
+
+	return row
+end
+
+local function UpdateList()
+	if not panel then return end
+
+	local owed = SRT.RollTracker:GetOwed()
+
+	for i = 1, MAX_ROWS do
+		local entry = owed[i]
+		local row = panel.rows[i]
+
+		if entry and row then
+			local name = string.match(entry.link or "", "%[(.-)%]") or "?"
+			local colour = string.match(entry.link or "", "|c(%x%x%x%x%x%x%x%x)")
+			local fitted = UI:FitText(row.item, name, 130)
+
+			row.item:SetText((colour and ("|c" .. colour) or "") .. fitted
+				.. (colour and "|r" or ""))
+			row.who:SetText(Data:ColorName(entry.winner or "?"))
+			row.button.winner = entry.winner
+
+			-- Secure attributes cannot be changed during combat, so the button
+			-- is disabled rather than left pointing at a stale name. The panel
+			-- refreshes itself when combat ends.
+			if InCombatLockdown and InCombatLockdown() then
+				row.button:Disable()
+			else
+				row.button:SetAttribute("macrotext", "/target " .. (entry.winner or ""))
+				row.button:Enable()
+			end
+
+			row:Show()
+		elseif row then
+			row:Hide()
+		end
+	end
+
+	local shown = math.min(#owed, MAX_ROWS)
+
+	if #owed == 0 then
+		panel.emptyText:Show()
+		panel.countText:SetText("")
+	else
+		panel.emptyText:Hide()
+		panel.countText:SetText(#owed > MAX_ROWS
+			and ("showing " .. MAX_ROWS .. " of " .. #owed)
+			or (#owed .. " outstanding"))
+	end
+
+	panel:SetHeight(HEADER_SPACE + math.max(shown, 1) * ROW_HEIGHT + FOOTER_SPACE)
+end
+
+local function CreatePanel()
+	if panel then return panel end
+
+	local f = UI:CreatePanel("SoftReserveTrackerDeliveries", PANEL_WIDTH, 200,
+		"deliveries", "CENTER", 260, 0)
+	f.title:SetFontObject(GameFontHighlight)
+	f.title:ClearAllPoints()
+	f.title:SetPoint("TOP", 0, -10)
+	f.title:SetText("|cff00ffffDeliveries|r")
+	UI:MakeEscapable(f)
+
+	f.countText = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.countText:SetPoint("TOPRIGHT", -10, -12)
+
+	f.emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	f.emptyText:SetPoint("TOP", 0, -HEADER_SPACE)
+	f.emptyText:SetText("|cff888888Nothing owed.|r")
+	f.emptyText:Hide()
+
+	local btnClose = UI:CreateFlatButton(f, "Close", 70, 18)
+	btnClose:SetPoint("BOTTOMRIGHT", -8, 7)
+	btnClose:SetScript("OnClick", function() f:Hide() end)
+
+	-- Every row is built now, not on demand. The Trade buttons are secure, and
+	-- creating a secure frame under combat lockdown is blocked -- which is why
+	-- opening this window mid-fight used to show nothing at all. Built up
+	-- front, combat only ever changes their text.
+	f.rows = {}
+	for i = 1, MAX_ROWS do
+		f.rows[i] = CreateRow(f, i)
+		f.rows[i]:Hide()
+	end
+
+	panel = f
+	return f
+end
+
+function Trade:ShowPanel()
+	-- Normally built at login. If it is somehow still missing during combat,
+	-- building it now would be blocked, so say so rather than fail silently.
+	if not panel and InCombatLockdown and InCombatLockdown() then
+		SRT:Print("Deliveries cannot open during combat this time -- it will work once combat ends.")
+		return
+	end
+
+	CreatePanel():Show()
+	UpdateList()
+end
+
+function Trade:HidePanel()
+	if panel then panel:Hide() end
+end
+
+function Trade:TogglePanel()
+	if panel and panel:IsShown() then
+		panel:Hide()
+	else
+		self:ShowPanel()
+	end
+end
+
+SRT:RegisterMessage("SR_HISTORY_CHANGED", function()
+	if panel and panel:IsShown() then UpdateList() end
+end)
+
+-- Trade buttons carry a secure attribute that could not be written during
+-- combat, so rebuild them the moment it ends -- and build the window itself if
+-- login happened mid-fight and it had to be put off.
+SRT:OnLoad(function()
+	SRT:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+		CreatePanel()
+		if panel:IsShown() then UpdateList() end
+	end)
+end)
+
+-- Built at login rather than on first open, so the secure buttons already
+-- exist by the time anyone wants the window during a fight.
+SRT:OnLogin(function()
+	if InCombatLockdown and InCombatLockdown() then return end
+	CreatePanel()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Trade events
+-- ---------------------------------------------------------------------------
+
+SRT:OnLoad(function()
+	SRT:RegisterEvent("TRADE_SHOW", function()
+		bothAccepted   = false
+		tradeCompleted = false
+		wipe(offered)
+
+		-- A beat after the event: the trade frame is not necessarily populated
+		-- the instant TRADE_SHOW arrives, and reading the partner or the slots
+		-- too early gets nothing and silently fills nothing.
+		SRT:After(0.2, function()
+			partner = PartnerName()
+			Trade:AutoFill()
+		end)
+	end)
+
+	-- Once both sides have accepted, the contents are final -- freeze what we
+	-- are giving away, because the slots are empty again by TRADE_CLOSED.
+	SRT:RegisterEvent("TRADE_ACCEPT_UPDATE", function(_, playerAccepted, targetAccepted)
+		if playerAccepted == 1 and targetAccepted == 1 then
+			bothAccepted = true
+			wipe(offered)
+			for i = 1, TRADE_SLOTS do
+				local id = ItemIDFromLink(GetTradePlayerItemLink(i))
+				if id then offered[id] = true end
+			end
+		end
+	end)
+
+	-- The clearest completion signal when the client sends it. Argument order
+	-- differs across clients, so take whichever value is the string.
+	SRT:RegisterEvent("UI_INFO_MESSAGE", function(_, a, b)
+		local msg = (type(a) == "string" and a) or (type(b) == "string" and b) or nil
+		if msg and ERR_TRADE_COMPLETE and msg == ERR_TRADE_COMPLETE then
+			tradeCompleted = true
+		end
+	end)
+
+	SRT:RegisterEvent("TRADE_CLOSED", function()
+		-- Both sides accepting is the fallback signal: a trade that gets that
+		-- far completes immediately, so a close after it means it went through.
+		if (tradeCompleted or bothAccepted) and SRT.db.options.autoMarkDelivered then
+			Trade:MarkDelivered(partner, offered)
+		end
+
+		partner        = nil
+		bothAccepted   = false
+		tradeCompleted = false
+		wipe(offered)
+	end)
+end)

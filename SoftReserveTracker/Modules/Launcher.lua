@@ -19,8 +19,8 @@ local UI = SRT.UI
 local Launcher = {}
 SRT.Launcher = Launcher
 
-local BAR_WIDTH, BAR_HEIGHT = 152, 34
-local BUTTON_WIDTH, BUTTON_HEIGHT = 68, 24
+local BAR_WIDTH, BAR_HEIGHT = 212, 34
+local BUTTON_WIDTH, BUTTON_HEIGHT = 64, 24
 
 local bar
 
@@ -88,7 +88,7 @@ local function CreateBar()
 	WireButton(f, btnList, "Soft Reserves", "Open the reserve list")
 
 	local btnRoll = UI:CreateFlatButton(f, "Roll", BUTTON_WIDTH, BUTTON_HEIGHT)
-	btnRoll:SetPoint("RIGHT", -6, 0)
+	btnRoll:SetPoint("CENTER", 0, 0)
 	btnRoll:SetScript("OnClick", function(_, mouseButton)
 		if mouseButton == "RightButton" then
 			Launcher:Hide()
@@ -97,6 +97,17 @@ local function CreateBar()
 		end
 	end)
 	WireButton(f, btnRoll, "Soft Reserves", "Announce a roll")
+
+	local btnDeliver = UI:CreateFlatButton(f, "Deliver", BUTTON_WIDTH, BUTTON_HEIGHT)
+	btnDeliver:SetPoint("RIGHT", -6, 0)
+	btnDeliver:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" then
+			Launcher:Hide()
+		else
+			SRT.Trade:TogglePanel()
+		end
+	end)
+	WireButton(f, btnDeliver, "Soft Reserves", "Items still owed")
 
 	bar = f
 	return f

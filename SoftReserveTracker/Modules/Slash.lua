@@ -20,6 +20,10 @@ local function Usage()
 	line("rolltime N", "seconds the roll window stays open")
 	line("history",    "recent rolls and who won them")
 	line("history clear", "wipe the roll log")
+	line("owed",       "items won but not handed over yet")
+	line("deliver",    "open the deliveries window")
+	line("fill",       "put owed items into the open trade window")
+	line("autofill",   "toggle filling the trade window automatically")
 	line("tracking",   "toggle roll tracking")
 	line("scan",       "check your bags against the reserve list")
 	line("loot",       "re-check the open loot window")
@@ -89,6 +93,31 @@ local function HandleCommand(input)
 		end
 
 		SRT.HistoryPanel:Toggle()
+
+	elseif cmd == "deliver" or cmd == "deliveries" then
+		SRT.Trade:TogglePanel()
+
+	elseif cmd == "fill" then
+		SRT.Trade:AutoFill(true)
+
+	elseif cmd == "autofill" then
+		local o = SRT.db.options
+		o.autoFillTrade = not o.autoFillTrade
+		SRT:Print("Trade auto-fill " .. (o.autoFillTrade and "|cff00ff00on|r." or "|cffff0000off|r."))
+
+	elseif cmd == "owed" or cmd == "pending" then
+		local owed = SRT.RollTracker:GetOwed()
+		if #owed == 0 then
+			SRT:Print("Nothing owed -- everything won has been handed over.")
+			return
+		end
+
+		SRT:Print(#owed .. " item(s) still owed:")
+		for _, entry in ipairs(owed) do
+			DEFAULT_CHAT_FRAME:AddMessage("  " .. (entry.link or "?")
+				.. " |cff888888->|r " .. SRT.Data:ColorName(entry.winner)
+				.. " |cff888888(" .. (entry.winnerRoll or "?") .. ")|r")
+		end
 
 	elseif cmd == "tracking" then
 		local o = SRT.db.options

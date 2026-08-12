@@ -161,6 +161,46 @@ individually, so you can see exactly what was rolled.
 The log keeps the most recent 50 rolls and survives logout. `/sr history` opens
 the same window, `/sr history clear` wipes it.
 
+### Deliveries
+
+Winning an item and actually receiving it are two different things, so the log
+tracks whether each won item has been handed over. **Right-click an entry** to
+mark it delivered; right-click again to undo. Delivered entries dim rather than
+disappear — the log is still the record of what happened, it just stops asking
+for attention.
+
+The window title shows how many are still outstanding, and `/sr owed` lists
+them oldest first. Ties and rolls nobody entered are not deliverable: a tie is a
+call to reroll, not a result.
+
+### Trade assistance
+
+The **Deliveries** window (from the roll history, or `/sr deliver`) lists what
+is still owed and to whom, with a **Trade** button per row.
+
+Pressing **Trade** targets the winner the way a macro would — the button is a
+secure action button running `/target <name>`, so no manual targeting is needed
+— and then tries to open the trade with them.
+
+When the trade window opens, the addon prints what they are owed and **places
+those items into the trade slots** for you. When the trade completes, the log is
+marked delivered automatically.
+
+What it will not do, because it cannot:
+
+- **Press Accept.** Completing a trade is protected — only you can do that.
+- **Open the trade, guaranteed.** Targeting is secure and reliable; opening a
+  trade has no secure equivalent, so it depends on the client permitting
+  `InitiateTrade`. If it refuses, you are already targeting the right person and
+  only need to open the trade yourself.
+- **Work in combat.** Moving items is blocked by combat lockdown, and secure
+  attributes cannot be rewritten, so the Trade buttons grey out until combat
+  ends and auto-fill stands down. The window itself still opens and the owed
+  list still updates — it is only data.
+
+`/sr autofill` turns the automatic placing off if you would rather do it by
+hand; the reminder of what is owed still prints.
+
 Once a roll is announced **both windows stay put** until the roll ends — either
 the timer runs out, or you press **Finish**. Neither the roll list nor the
 announce panel it docks to can be closed by Escape or by anything else, and
@@ -191,6 +231,10 @@ The countdown length is the **sec** box on the announce panel (5–300), or
 | `/sr cancel` | Abandon the running roll |
 | `/sr rolltime N` | Seconds the roll window stays open (default 30) |
 | `/sr history` | Open the roll history window (`clear` to wipe it) |
+| `/sr owed` | Items won but not handed over yet |
+| `/sr deliver` | Open the deliveries window |
+| `/sr fill` | Put owed items into the open trade window |
+| `/sr autofill` | Toggle filling the trade window automatically |
 | `/sr tracking` | Toggle roll tracking |
 | `/sr export` | Copy the reserve list back out |
 | `/sr scan` | Check your bags against the list |
@@ -204,10 +248,10 @@ The countdown length is the **sec** box on the announce panel (5–300), or
 
 The minimap button is left-click for the list, right-click for the roll panel.
 
-There is also an on-screen **launcher bar** with those same two buttons, for
-when the minimap is buried under other addons. Drag it anywhere — from the bar
-or from the buttons — and right-click it to dismiss. `/sr show` brings it back.
-Its position and whether it is showing both persist.
+There is also an on-screen **launcher bar** — **List**, **Roll** and
+**Deliver** — for when the minimap is buried under other addons. Drag it
+anywhere, from the bar or from the buttons, and right-click it to dismiss.
+`/sr show` brings it back. Its position and whether it is showing both persist.
 
 ## Layout
 
@@ -227,6 +271,7 @@ Only `SoftReserveTracker/` is deployed to the client.
 | `SoftReserveTracker/Modules/RollPanel.lua` | Manual announce panel |
 | `SoftReserveTracker/Modules/RollTracker.lua` | Roll countdown, roll collection, winner, log |
 | `SoftReserveTracker/Modules/HistoryPanel.lua` | Roll history window |
+| `SoftReserveTracker/Modules/Trade.lua` | Deliveries window and trade assistance |
 | `SoftReserveTracker/Modules/Minimap.lua` | Minimap button |
 | `SoftReserveTracker/Modules/Launcher.lua` | On-screen launcher bar |
 | `SoftReserveTracker/Modules/Slash.lua` | `/sr` commands |
