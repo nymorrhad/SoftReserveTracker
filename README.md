@@ -298,7 +298,6 @@ Only `SoftReserveTracker/` is deployed to the client.
 | `SoftReserveTracker/Modules/Minimap.lua` | Minimap button |
 | `SoftReserveTracker/Modules/Launcher.lua` | On-screen launcher bar |
 | `SoftReserveTracker/Modules/Slash.lua` | `/sr` commands |
-| `input/` | Raw material from the human. Read-only. Not shipped. |
 | `docs/` | Port map and design notes. Not shipped. |
 
 Errors need `BugSack` / `!BugGrabber` to be visible — both are already in the

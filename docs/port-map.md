@@ -1,7 +1,8 @@
 # WeakAura → addon port map
 
-Source: `input/SR_tracker_WA/` (readable form) and `input/SR_tracker_export_WA.txt`
-(the packed export of the same aura). Original author: **Nymorr**.
+Source: the **SR_tracker** WeakAura by **Nymorr** — its decoded custom-code
+blocks and the packed export string. The aura itself is not redistributed here;
+this document records what each behaviour came from.
 
 The WeakAura is a group of five regions:
 

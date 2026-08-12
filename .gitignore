@@ -26,3 +26,4 @@ Crashes/
 # Local agent working files - kept on disk, not published
 CLAUDE.md
 .claude/
+input/
