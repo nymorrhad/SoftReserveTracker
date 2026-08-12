@@ -54,9 +54,10 @@ local defaults = {
 	-- as byID[id]; the saved-variable writer does not preserve shared table
 	-- references, so names are kept as a lookup into byID instead.
 	list = {
-		byID   = {},   -- [itemID] = { "Player", "Player", ... }
-		nameID = {},   -- ["lowercase item name"] = itemID
-		names  = {},   -- [itemID] = "Item Name As Imported"
+		byID    = {},   -- [itemID] = { "Player", "Player", ... }
+		nameID  = {},   -- ["lowercase item name"] = itemID
+		names   = {},   -- [itemID] = "Item Name As Imported"
+		classes = {},   -- ["Player"] = "WARLOCK", for class colouring
 	},
 	options = {
 		debug          = false,

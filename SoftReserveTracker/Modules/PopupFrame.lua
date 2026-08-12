@@ -110,7 +110,7 @@ function Popup:Show(matches)
 
 		row.itemLink = data.link
 		row.icon:SetTexture(itemTexture or "Interface\\Icons\\INV_Misc_QuestionMark")
-		row.text:SetText(data.link .. "\n|cffffcc00SR:|r " .. data.sr)
+		row.text:SetText(data.link .. "\n|cffffcc00SR:|r " .. (data.srColored or data.sr))
 
 		row:ClearAllPoints()
 		row:SetPoint("TOP", 0, yOffset)

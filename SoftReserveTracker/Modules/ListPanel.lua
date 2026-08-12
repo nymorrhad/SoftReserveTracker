@@ -23,6 +23,9 @@ local PANEL_WIDTH, PANEL_HEIGHT = 400, 480
 local ROW_WIDTH   = 340
 local MAX_REFRESH = 20      -- give the server ~10s to answer item queries
 
+local IMPORT_HINT = "Paste the raid CSV export, header row included.\n"
+	.. "|cff888888or: ItemName, ItemID, Player1, Player2|r"
+
 local panel, pendingRefreshes
 
 -- ---------------------------------------------------------------------------
@@ -110,12 +113,15 @@ local function UpdateList(searchText)
 		local displayItem     = itemLink or (itemName and ("|cffffffff" .. itemName .. "|r")) or ("Item ID: " .. itemID)
 		local iconToDisplay   = itemTexture or "Interface\\Icons\\INV_Misc_QuestionMark"
 		local searchItemName  = itemName and string.lower(itemName) or tostring(itemID)
-		local formattedPlayers = Data:Format(players)
+		local formattedPlayers = Data:Format(players, true)
+		-- Search runs against the uncoloured names: the colour escapes would
+		-- otherwise let "|cff..." fragments match, and hide real matches.
+		local searchPlayers    = Data:Format(players)
 
 		local match = true
 		if searchText ~= "" then
 			local nameMatch   = string.find(searchItemName, searchText, 1, true)
-			local playerMatch = string.find(string.lower(formattedPlayers), searchText, 1, true)
+			local playerMatch = string.find(string.lower(searchPlayers), searchText, 1, true)
 			if not nameMatch and not playerMatch then match = false end
 		end
 
@@ -180,12 +186,13 @@ local function CreateImportFrame(f)
 	importFrame:Hide()
 
 	local importTitle = importFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	importTitle:SetPoint("TOP", 0, -10)
-	importTitle:SetText("Format: ItemName, ItemID, Player1, Player2...")
+	importTitle:SetPoint("TOP", 0, -8)
+	importTitle:SetJustifyH("CENTER")
+	importTitle:SetText(IMPORT_HINT)
 	importFrame.titleText = importTitle
 
 	local importScroll = CreateFrame("ScrollFrame", "SoftReserveTrackerImportScroll", importFrame, "UIPanelScrollFrameTemplate")
-	importScroll:SetPoint("TOPLEFT", 10, -35)
+	importScroll:SetPoint("TOPLEFT", 10, -48)
 	importScroll:SetPoint("BOTTOMRIGHT", -30, 45)
 
 	local importBox = CreateFrame("EditBox", nil, importScroll)
@@ -225,15 +232,28 @@ local function CreateImportFrame(f)
 	local btnSave = UI:CreateFlatButton(importFrame, "Save", 80, 24)
 	btnSave:SetPoint("BOTTOMLEFT", 20, 10)
 	btnSave:SetScript("OnClick", function()
-		local items, reserves, bad = Data:Import(importBox:GetText())
+		local items, reserves, bad, format = Data:Import(importBox:GetText())
+
+		if format == "headerless" then
+			-- Left open on purpose: the paste is still there to be fixed.
+			SRT:Error("That looks like a CSV export with its header row missing.")
+			SRT:Print("Include the |cffffcc00Item Name,Item ID,...|r line and import again.")
+			return
+		end
+
 		importFrame:Hide()
 		f.searchBox:SetText("")
 		UpdateList("")
+
 		if items > 0 then
-			SRT:Print("Imported " .. items .. " item(s), " .. reserves .. " reserve(s).")
+			SRT:Print("Imported " .. items .. " item(s), " .. reserves .. " reserve(s)"
+				.. (format == "csv" and " from the CSV export." or "."))
 		else
-			SRT:Error("Nothing imported -- check the format: ItemName, ItemID, Player1, Player2")
+			SRT:Error("Nothing imported -- the list is unchanged.")
+			SRT:Print("Paste the CSV export with its header row, or use "
+				.. "|cffffcc00ItemName, ItemID, Player1, Player2|r.")
 		end
+
 		if bad > 0 then
 			SRT:Print("|cff888888" .. bad .. " line(s) skipped.|r")
 		end

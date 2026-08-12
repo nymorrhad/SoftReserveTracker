@@ -76,6 +76,8 @@ Labelled as new per the working agreement.
 | N6 | Import feedback: item count, reserve count and skipped-line count | [ListPanel](../SoftReserveTracker/Modules/ListPanel.lua) |
 | N7 | Escape closes the panels (`UISpecialFrames`); panels are clamped to screen | [UI.lua](../SoftReserveTracker/Modules/UI.lua) |
 | N8 | Options for the pop-up and the auto-report | `db.options` |
+| N9 | Raid CSV import: header-driven column mapping, quoted-field aware, one row per reserve. Reads Item Name / Item ID / Raider Name / Raider Class and ignores From, Spec, Note, Extra Reserves and Date. A headerless CSV is refused rather than parsed into nonsense, and a paste that yields nothing leaves the list untouched. | [Data:Import](../SoftReserveTracker/Modules/Data.lua) |
+| N10 | Class-coloured reserver names in the list and the loot pop-up, from the sheet's class column or the live group roster. Chat announcements stay uncoloured so they read the same for everyone. | [Data:ColorName / Data:Format](../SoftReserveTracker/Modules/Data.lua) |
 
 ---
 

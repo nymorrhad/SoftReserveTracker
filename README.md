@@ -44,22 +44,60 @@ not pick up a newly added addon.
 
 ## Importing reserves
 
-Click the minimap button → **Import**, paste, **Save**. One item per line:
+Click the minimap button → **Import**, paste, **Save**. Two formats are
+accepted, and the right one is picked automatically from the first line.
+
+### Raid CSV export (recommended)
+
+Paste the sheet exactly as it comes out, **including its header row**:
+
+```
+Item Name,Item ID,From,Raider Name,Raider Class,Raider Spec,Raider Note,Extra Reserves,Date
+Boots of Persuasion,40269,Patchwerk,Nymr,Warlock,Affliction,,0,2026-08-12 03:07:51
+Surplus Limb,40273,Patchwerk,Nymr,Warlock,Affliction,,0,2026-08-12 03:07:51
+Surplus Limb,40273,Patchwerk,Nymr,Warlock,Affliction,,0,2026-08-12 03:07:51
+Boots of Persuasion,40269,Patchwerk,Shotkill,Hunter,Survival,,0,2026-08-12 03:09:22
+```
+
+One row per reserve. **Item Name**, **Item ID**, **Raider Name** and **Raider
+Class** are read; `From`, `Raider Spec`, `Raider Note`, `Extra Reserves` and
+`Date` are ignored. The columns are found **by header name**, so the export can
+gain columns or reorder them without breaking the import.
+
+`Raider Class` is what colours names by class in the list and the loot pop-up.
+It is optional — without it, names of people currently in your group are still
+coloured from the roster, and anyone else shows plain.
+
+The same raider on several rows for one item is a multiple reserve, so the
+above imports as:
+
+```
+Boots of Persuasion   Nymr, Shotkill (x2)
+Surplus Limb          Nymr (x2)
+```
+
+The header row is what selects this parser. Without it the paste is refused
+rather than parsed into nonsense.
+
+### Simple format
+
+One item per line, `ItemName, ItemID, Player1, Player2, ...`
 
 ```
 Ashes of Al'ar, 32458, Nymorr, Thrall
 Warglaive of Azzinoth, 32837, Nymorr, Nymorr, Illidan
 ```
 
-Format is `ItemName, ItemID, Player1, Player2, ...`
-
-- Listing a player **twice** on one line means a double reserve, and shows as
-  `Nymorr (x2)`.
+- Listing a player **twice** on one line means a double reserve → `Nymorr (x2)`.
 - Repeating an item ID on a later line adds to that item's reservers.
+
+### Either format
+
 - Matching is by item ID first, item name second, so a wrong name still works
   as long as the ID is right.
-
-**Export** renders the stored list back out in the same format.
+- A paste that yields nothing leaves the current list untouched — use **Clear**
+  to empty it deliberately.
+- **Export** writes the stored list back out in the simple format.
 
 ## Commands
 

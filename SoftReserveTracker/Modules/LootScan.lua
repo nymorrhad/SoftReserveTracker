@@ -47,7 +47,14 @@ local function AddIfReserved(matches, seen, link)
 	if seen[key] then return end
 	seen[key] = true
 
-	table.insert(matches, { link = link, sr = Data:Format(players), itemID = itemID })
+	-- Two renderings: the pop-up shows class colours, the chat report stays
+	-- plain so it reads the same for everyone in the raid.
+	table.insert(matches, {
+		link      = link,
+		sr        = Data:Format(players),
+		srColored = Data:Format(players, true),
+		itemID    = itemID,
+	})
 end
 
 -- ---------------------------------------------------------------------------
@@ -115,7 +122,11 @@ local function OnStartLootRoll(_, rollID)
 		if m.link == link then return end
 	end
 
-	table.insert(LootScan.rollMatches, { link = link, sr = Data:Format(players) })
+	table.insert(LootScan.rollMatches, {
+		link      = link,
+		sr        = Data:Format(players),
+		srColored = Data:Format(players, true),
+	})
 
 	-- Wait a moment in case more rolls are still starting this frame.
 	SRT:Debounce("rollBatch", ROLL_BATCH_DELAY, FlushRollBatch)
