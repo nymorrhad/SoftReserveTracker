@@ -182,6 +182,12 @@ The **Deliveries** window (from the launcher bar, the roll history, or
 `/sr deliver`) lists what is still owed and to whom — item icon, name, winner,
 and a **Trade** button per row. Hovering a row shows the item tooltip.
 
+Each **Trade** button is coloured by range: **cyan** when that player is close
+enough to trade, **red** when they are not, rechecked twice a second. Someone
+who has left the group reads as out of range, since there is no longer a unit to
+measure against. It answers "can I hand this over right now" before you click
+rather than after.
+
 Pressing **Trade** opens a trade with the winner **without changing your
 target** — group members already have a unit token, so there is no need to
 target anyone. If they are not in your group, target them and press it again.
@@ -208,10 +214,14 @@ protected call.
 `/sr autofill` turns the automatic placing off if you would rather do it by
 hand; the reminder of what is owed still prints.
 
-Bag slots holding something somebody is owed are **highlighted in green**, so
+Bag slots holding something somebody is owed get a **gold pixel glow** — small
+squares chasing each other around the slot — so
 the item you are looking for is obvious without opening a window. `/sr glow`
-turns it off. This hooks the stock bag frames; a replacement bag addon draws its
-own and will not light up.
+turns it off, and reports how many bag slots it can currently reach — useful if
+nothing lights up.
+
+Both the stock bags and **ElvUI's** are supported. Another bag replacement draws
+its own frames and will not light up; the rest of the addon is unaffected.
 
 Once a roll is announced **both windows stay put** until the roll ends — either
 the timer runs out, or you press **Finish**. Neither the roll list nor the

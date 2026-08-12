@@ -104,8 +104,13 @@ local function HandleCommand(input)
 	elseif cmd == "glow" then
 		local o = SRT.db.options
 		o.glowOwed = not o.glowOwed
-		SRT.Trade:UpdateBagGlow()
+
+		local seen = SRT.Trade:UpdateBagGlow()
+		local owed = #SRT.RollTracker:GetOwed()
+
 		SRT:Print("Bag highlight " .. (o.glowOwed and "|cff00ff00on|r." or "|cffff0000off|r."))
+		SRT:Print("|cff888888" .. seen .. " bag slot(s) reachable, " .. owed
+			.. " item(s) owed. Open your bags first if that reads 0.|r")
 
 	elseif cmd == "autofill" then
 		local o = SRT.db.options

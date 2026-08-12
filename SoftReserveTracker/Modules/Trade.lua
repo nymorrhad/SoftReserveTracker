@@ -33,11 +33,26 @@ local Trade = {}
 SRT.Trade = Trade
 
 local PANEL_WIDTH  = 300
-local ROW_HEIGHT   = 18
-local ICON_SIZE    = 16
-local NAME_WIDTH   = 110   -- room for the name between the icon and the winner
+local ROW_HEIGHT   = 24
+local ICON_SIZE    = 22
+local NAME_WIDTH   = 104   -- room for the name between the icon and the winner
 local MAX_ROWS     = 12
 local MAX_REFRESH  = 20    -- give the server ~10s to answer item queries
+
+-- CheckInteractDistance index 2 is the trade range, about 11 yards.
+local TRADE_RANGE  = 2
+local RANGE_CHECK  = 0.5   -- seconds between range sweeps
+
+local COLOUR_IN_RANGE  = { 0.0, 1.0, 1.0 }    -- the cyan the titles use
+local COLOUR_OUT_RANGE = { 1.0, 0.25, 0.25 }
+
+-- Bag highlight: dashes chasing each other around the inside of the slot.
+local GLOW_DOTS   = 10
+local GLOW_LONG   = 8        -- along the edge it is travelling
+local GLOW_SHORT  = 2        -- across it
+local GLOW_SPEED  = 0.35     -- laps per second
+local GLOW_INSET  = 2        -- pixels inside the slot border
+local GLOW_COLOUR = { 1.0, 0.82, 0.0 }   -- gold
 local HEADER_SPACE = 34
 local FOOTER_SPACE = 30
 
@@ -427,49 +442,180 @@ local function OwedItemIDs()
 	return ids
 end
 
+--- Where a point sits on the outline of a w by h rectangle, given how far
+--- around it is as a fraction of the perimeter. Offsets are from the centre,
+--- so they can be handed straight to SetPoint.
+---
+--- The third return says whether that edge runs horizontally, which is what
+--- lets each dash lie along the edge it is travelling rather than across it.
+local function PerimeterPoint(w, h, fraction)
+	local along = (fraction % 1) * (2 * (w + h))
+	local halfW, halfH = w / 2, h / 2
+
+	if along <= w then                     -- top edge, left to right
+		return -halfW + along, halfH, true
+	end
+	along = along - w
+
+	if along <= h then                     -- right edge, top to bottom
+		return halfW, halfH - along, false
+	end
+	along = along - h
+
+	if along <= w then                     -- bottom edge, right to left
+		return halfW - along, -halfH, true
+	end
+	along = along - w
+
+	return -halfW, -halfH + along, false   -- left edge, bottom to top
+end
+
+--- A ring of small squares chasing each other around the slot. Positions are
+--- recomputed from the button's live size each frame, so one implementation
+--- fits stock bag slots and a replacement UI's slots alike.
+local function CreateGlow(button)
+	local glow = CreateFrame("Frame", nil, button)
+	glow:SetAllPoints(button)
+
+	local level = button:GetFrameLevel() or 0
+	glow:SetFrameLevel(level + 5)
+
+	glow.dots = {}
+	for i = 1, GLOW_DOTS do
+		local dot = glow:CreateTexture(nil, "OVERLAY")
+		dot:SetTexture("Interface\\Buttons\\WHITE8X8")
+		dot:SetVertexColor(GLOW_COLOUR[1], GLOW_COLOUR[2], GLOW_COLOUR[3])
+		glow.dots[i] = dot
+	end
+
+	glow:SetScript("OnUpdate", function(self, elapsed)
+		self.travelled = ((self.travelled or 0) + elapsed * GLOW_SPEED) % 1
+
+		local w = button:GetWidth()
+		local h = button:GetHeight()
+		if not w or w <= 0 then w = 37 end
+		if not h or h <= 0 then h = 37 end
+
+		-- Inside the slot border, so the dashes sit on the icon's edge rather
+		-- than floating around the outside of it.
+		w, h = w - GLOW_INSET * 2, h - GLOW_INSET * 2
+
+		for i = 1, GLOW_DOTS do
+			local dot = self.dots[i]
+			local x, y, horizontal =
+				PerimeterPoint(w, h, self.travelled + (i - 1) / GLOW_DOTS)
+
+			-- Only resized when it turns a corner, not every frame.
+			if dot.horizontal ~= horizontal then
+				dot.horizontal = horizontal
+				dot:SetWidth(horizontal and GLOW_LONG or GLOW_SHORT)
+				dot:SetHeight(horizontal and GLOW_SHORT or GLOW_LONG)
+			end
+
+			dot:ClearAllPoints()
+			dot:SetPoint("CENTER", button, "CENTER", x, y)
+		end
+	end)
+
+	return glow
+end
+
 local function SetGlow(button, on)
 	if not button then return end
 
 	if not button.srtGlow then
 		if not on then return end   -- never built for a slot that stays plain
-
-		local glow = button:CreateTexture(nil, "OVERLAY")
-		glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-		glow:SetBlendMode("ADD")
-		glow:SetVertexColor(0.1, 1, 0.1)
-		glow:SetWidth(66)
-		glow:SetHeight(66)
-		glow:SetPoint("CENTER", button, "CENTER", 0, 0)
-		button.srtGlow = glow
+		button.srtGlow = CreateGlow(button)
 	end
 
+	-- Hiding also stops the OnUpdate, so an idle slot costs nothing.
 	if on then button.srtGlow:Show() else button.srtGlow:Hide() end
 end
 
+--- The stock bags. Returns how many slots were considered.
 local function GlowContainerFrame(frame, ids)
-	if not frame or not frame:IsShown() then return end
+	if not frame or not frame:IsShown() then return 0 end
 
-	local index = frame:GetID()
-	local size  = frame.size or GetContainerNumSlots(index) or 0
-	local name  = frame:GetName()
-	if not name then return end
+	local bag  = frame:GetID()
+	local size = frame.size or GetContainerNumSlots(bag) or 0
+	local name = frame:GetName()
+	if not name then return 0 end
 
+	local seen = 0
 	for i = 1, size do
-		-- Item buttons run backwards relative to bag slots: button 1 is the
-		-- last slot of the bag.
-		local slot   = size - i + 1
 		local button = _G[name .. "Item" .. i]
-		local itemID = ItemIDFromLink(GetContainerItemLink(index, slot))
-		SetGlow(button, (itemID and ids[itemID]) or false)
+		if button then
+			-- The button knows its own slot. Item buttons run backwards
+			-- relative to slot numbers, and asking beats assuming.
+			local slot = button:GetID()
+			local itemID = ItemIDFromLink(GetContainerItemLink(bag, slot))
+			SetGlow(button, (itemID and ids[itemID]) or false)
+			seen = seen + 1
+		end
 	end
+
+	return seen
 end
 
---- Refresh every open bag.
+--- ElvUI replaces the stock bags outright: ContainerFrame_Update never runs and
+--- the ContainerFrameNItemM globals are not what is on screen. Its slots have
+--- to be reached through its own module, defensively -- this is another addon's
+--- internals, so every step is guarded and a miss simply means no highlight.
+local function ElvUIBagModule()
+	if not _G.ElvUI then return nil end
+
+	local ok, E = pcall(function() return unpack(_G.ElvUI) end)
+	if not ok or type(E) ~= "table" or type(E.GetModule) ~= "function" then
+		return nil
+	end
+
+	local found, B = pcall(E.GetModule, E, "Bags")
+	if not found or type(B) ~= "table" then return nil end
+
+	return B
+end
+
+local function GlowElvUIBags(ids)
+	local B = ElvUIBagModule()
+	if not B then return 0 end
+
+	local frames = {}
+	if B.BagFrame then table.insert(frames, B.BagFrame) end
+	if B.BankFrame then table.insert(frames, B.BankFrame) end
+
+	local seen = 0
+
+	for _, frame in ipairs(frames) do
+		if frame.Bags and frame.IsShown and frame:IsShown() then
+			for bag, slots in pairs(frame.Bags) do
+				if type(bag) == "number" and type(slots) == "table" then
+					for slot, button in pairs(slots) do
+						if type(slot) == "number" and type(button) == "table"
+							and type(button.CreateTexture) == "function" then
+							local itemID = ItemIDFromLink(GetContainerItemLink(bag, slot))
+							SetGlow(button, (itemID and ids[itemID]) or false)
+							seen = seen + 1
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return seen
+end
+
+--- Refresh every open bag, whichever UI is drawing them.
+--- Returns how many slots were considered, for the /sr glow report.
 function Trade:UpdateBagGlow()
 	local ids = OwedItemIDs()
+
+	local seen = GlowElvUIBags(ids)
 	for i = 1, NUM_CONTAINER_FRAMES or 12 do
-		GlowContainerFrame(_G["ContainerFrame" .. i], ids)
+		seen = seen + GlowContainerFrame(_G["ContainerFrame" .. i], ids)
 	end
+
+	return seen
 end
 
 -- ---------------------------------------------------------------------------
@@ -496,7 +642,7 @@ local function CreateRow(parent, index)
 	row:EnableMouse(true)
 	row:SetScript("OnEnter", function(self)
 		if not self.itemLink then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
 		GameTooltip:SetHyperlink(self.itemLink)
 		GameTooltip:Show()
 	end)
@@ -512,13 +658,34 @@ local function CreateRow(parent, index)
 	-- visibility changed in combat -- and that made this whole window
 	-- unopenable mid-fight, which is exactly when it is wanted. Trading by unit
 	-- token needs no targeting and no secure template.
-	row.button = UI:CreateFlatButton(row, "Trade", 54, 16)
+	row.button = UI:CreateFlatButton(row, "Trade", 54, 18)
 	row.button:SetPoint("RIGHT", -2, 0)
 	row.button:SetScript("OnClick", function(self)
 		if self.winner then Trade:OpenWith(self.winner) end
 	end)
 
 	return row
+end
+
+--- Colour each Trade button by whether that player is close enough to trade,
+--- so the window answers "can I hand this over right now" at a glance instead
+--- of after a failed click. Someone not in the group has no unit to measure
+--- against and reads as out of range.
+local function UpdateRangeColours()
+	if not panel or not panel:IsShown() then return end
+
+	for i = 1, MAX_ROWS do
+		local row = panel.rows[i]
+
+		if row and row:IsShown() and row.button.winner then
+			local unit = UnitTokenFor(row.button.winner)
+			local inRange = unit and CheckInteractDistance
+				and CheckInteractDistance(unit, TRADE_RANGE)
+
+			local colour = inRange and COLOUR_IN_RANGE or COLOUR_OUT_RANGE
+			row.button.text:SetTextColor(colour[1], colour[2], colour[3])
+		end
+	end
 end
 
 local pendingRefreshes
@@ -571,6 +738,7 @@ local function UpdateList()
 	end
 
 	panel:SetHeight(HEADER_SPACE + math.max(shown, 1) * ROW_HEIGHT + FOOTER_SPACE)
+	UpdateRangeColours()
 
 	-- Icons arrive asynchronously for anything the client has not seen yet.
 	-- Capped, so an item that never resolves cannot leave this refreshing.
@@ -607,10 +775,14 @@ local function CreatePanel()
 	btnClose:SetPoint("BOTTOMRIGHT", -8, 7)
 	btnClose:SetScript("OnClick", function() f:Hide() end)
 
-	-- Every row is built now, not on demand. The Trade buttons are secure, and
-	-- creating a secure frame under combat lockdown is blocked -- which is why
-	-- opening this window mid-fight used to show nothing at all. Built up
-	-- front, combat only ever changes their text.
+	-- People move, so the range colouring has to be swept rather than set once.
+	f:SetScript("OnUpdate", function(self, elapsed)
+		self.sinceRangeCheck = (self.sinceRangeCheck or 0) + elapsed
+		if self.sinceRangeCheck < RANGE_CHECK then return end
+		self.sinceRangeCheck = 0
+		UpdateRangeColours()
+	end)
+
 	f.rows = {}
 	for i = 1, MAX_ROWS do
 		f.rows[i] = CreateRow(f, i)
@@ -654,6 +826,17 @@ SRT:OnLoad(function()
 	end
 
 	SRT:RegisterEvent("BAG_UPDATE", function() Trade:UpdateBagGlow() end)
+end)
+
+-- ElvUI loads after this file, so its module is only reachable once everything
+-- is up. Hooking its layout pass keeps the highlight through its own redraws.
+SRT:OnLogin(function()
+	local B = ElvUIBagModule()
+	if B and type(B.Layout) == "function" then
+		pcall(hooksecurefunc, B, "Layout", function()
+			Trade:UpdateBagGlow()
+		end)
+	end
 end)
 
 -- Nothing in this window is protected any more, so it needs no combat
