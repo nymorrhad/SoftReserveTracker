@@ -1,0 +1,24 @@
+# Build / packaging output
+/dist/
+/.release/
+*.zip
+
+# Editor
+.vscode/
+.idea/
+*.code-workspace
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Never commit game data or client files
+WTF/
+Cache/
+Logs/
+Errors/
+Crashes/
+*.MPQ
+*.dll
+*.exe

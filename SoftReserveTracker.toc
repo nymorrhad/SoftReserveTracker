@@ -1,0 +1,20 @@
+## Interface: 30300
+## Title: Soft Reserve Tracker
+## Notes: Tracks soft-reserved raid loot and announces it when items drop.
+## Author: Nymorr (original WeakAura), addon port
+## Version: 1.0.0
+## SavedVariables: SoftReserveTrackerDB
+## X-Website: https://chromiecraft.com
+## X-Category: Raid
+
+Core.lua
+
+Modules\UI.lua
+Modules\Data.lua
+Modules\Announce.lua
+Modules\PopupFrame.lua
+Modules\LootScan.lua
+Modules\ListPanel.lua
+Modules\RollPanel.lua
+Modules\Minimap.lua
+Modules\Slash.lua

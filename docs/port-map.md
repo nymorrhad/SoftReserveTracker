@@ -1,0 +1,102 @@
+# WeakAura → addon port map
+
+Source: `input/SR_tracker_WA/` (readable form) and `input/SR_tracker_export_WA.txt`
+(the packed export of the same aura). Original author: **Nymorr**.
+
+The WeakAura is a group of five regions:
+
+| Region | Trigger | Purpose |
+|---|---|---|
+| `main` | Custom / Event | All loot logic. Never displays anything itself. |
+| `visual_buttons` | Always active | Container for the two clickable icons. |
+| `visual_buttons/List` | Always active | Builds `WA_SR_ListPanel` on click. |
+| `visual_buttons/RollSR` | Always active | Builds `WA_SR_RollPanel` on click. |
+
+---
+
+## 1. Ported behaviour
+
+Every row below is a direct port. Nothing here is invented.
+
+| # | Behaviour | WeakAura origin | Addon location |
+|---|---|---|---|
+| 1 | `FormatSR` — collapse repeated names into `Name (xN)`, preserving first-seen order | `main/actions` init + duplicated in `main/trigger` | [Data:Format](Modules/Data.lua) |
+| 2 | Reserve lookup: item ID first, lowercase item name second | `main/trigger`, all four branches | [Data:GetPlayers / GetPlayersForLink](Modules/Data.lua) |
+| 3 | `LOOT_OPENED` → scan every loot slot, dedupe by item ID, show pop-up | `main/trigger` `LOOT_OPENED` branch | [LootScan OnLootOpened](Modules/LootScan.lua) |
+| 4 | `LOOT_CLOSED` → drop cached matches and pending roll matches | `main/trigger` `LOOT_CLOSED` branch | [LootScan OnLootClosed](Modules/LootScan.lua) |
+| 5 | `START_LOOT_ROLL` → collect reserved roll items, skip duplicates by link | `main/trigger` `START_LOOT_ROLL` branch | [LootScan OnStartLootRoll](Modules/LootScan.lua) |
+| 6 | 0.3s batching so several simultaneous rolls produce one pop-up | `WA_SR_RollTimerFrame` OnUpdate in `main/actions` | `SRT:Debounce("rollBatch", 0.3, …)` in [LootScan](Modules/LootScan.lua) |
+| 7 | `WA_SR_TEST` → scan bags 0–4 and pop up any reserved items | `main/trigger` `WA_SR_TEST` branch | [LootScan:ScanBags](Modules/LootScan.lua), `/sr scan` |
+| 8 | `WA_SR_COMMAND` → `Roll: [item] >> SR: names` to RAID_WARNING / PARTY / SAY | `main/trigger` `WA_SR_COMMAND` branch | [Announce:AnnounceItem](Modules/Announce.lua) |
+| 9 | Announce permission: solo always, otherwise leader / assist / master looter | `HasAnnouncePermissions` in `main/trigger` | [Announce:HasPermission](Modules/Announce.lua) |
+| 10 | Loot pop-up: one row per item, icon + link + `SR:` names + per-row Roll button, draggable, item tooltip on icon hover | `WA_ShowSR_LootPopup` in `main/actions` | [Modules/PopupFrame.lua](Modules/PopupFrame.lua) |
+| 11 | Reserve list panel: searchable by item **or** player, live item count in the title, tooltips per row | `visual_buttons/List/actions` | [Modules/ListPanel.lua](Modules/ListPanel.lua) |
+| 12 | Import sub-panel: `ItemName, ItemID, Player1, Player2…`, one line per item, repeated ID appends, Save / Clear / Cancel | `btnSave` / `btnClear` in `visual_buttons/List/actions` | [Data:Import](Modules/Data.lua) + [ListPanel CreateImportFrame](Modules/ListPanel.lua) |
+| 13 | "Click here to paste" placeholder, hides on focus | `pasteHint` in `visual_buttons/List/actions` | [ListPanel](Modules/ListPanel.lua) |
+| 14 | Roll panel: drop an item onto the box, "Announce SR", Escape closes | `visual_buttons/RollSR/actions` | [Modules/RollPanel.lua](Modules/RollPanel.lua) |
+| 15 | Flat dark backdrop + hover/press button styling used by every panel | repeated `flatBackdrop` / `CreateFlatButton` in three blocks | [Modules/UI.lua](Modules/UI.lua) |
+| 16 | "by Nymorr" watermark on the pop-up and the list | `main/actions`, `visual_buttons/List/actions` | [UI:CreateWatermark](Modules/UI.lua) |
+
+### Ported, but it never actually ran in the aura
+
+| # | Behaviour | Note |
+|---|---|---|
+| 17 | `AnnounceDropReport` — `--- SR Drop Report ---` followed by one line per reserved drop, permission-gated, 10s cooldown | Fully written in `main/trigger` but **not called from any branch**, so it was dead code. Ported as [Announce:ReportDrops](Modules/Announce.lua), wired to `LOOT_OPENED`, and gated behind the `autoReport` option which defaults to **off**. `/sr autoreport` enables it. |
+
+---
+
+## 2. Fixes applied during the port
+
+| # | Issue in the WeakAura | Fix |
+|---|---|---|
+| F1 | The list lived in `_G.WA_Global_SR_LIST` and was lost on every `/reload` and logout. | Stored in `SoftReserveTrackerDB`, declared in the `.toc`, defaulted defensively. |
+| F2 | `byName[name]` aliased the *same table* as `byID[id]`. Saved variables do not preserve shared table references, so persisting that shape would silently fork the two copies. | `byID` is canonical; `nameID[name] = itemID` is a lookup into it. |
+| F3 | `seenIDs[itemID] = true` errors with *table index is nil* when a loot link has no parseable `item:` ID. | `AddIfReserved` falls back to the link itself as the dedupe key. |
+| F4 | Master-looter check only tested `partyMasterIndex == 0`. In a raid that return is nil and the master looter comes back as the *third* value, so a raid ML who was not also an assistant was denied. | `isMasterLooter` checks the raid index against `GetRaidRosterInfo`. |
+| F5 | Announcements always asked for `RAID_WARNING`; the server silently drops it for a plain member, so a master looter without assist announced into the void. | `Announce:GetChannel` falls back to `RAID` unless the player is leader or assist. |
+| F6 | The list panel iterated `pairs(byID)`, so row order reshuffled on every refresh and every keystroke in the search box. | Item IDs are sorted before rendering. |
+| F7 | Uncached items were primed with `GameTooltip:SetHyperlink(...)` on the **visible** tooltip, which flickers the real tooltip during a refresh. | A hidden `SoftReserveTrackerScanTooltip` does the priming (`SRT:RequestItemInfo`). |
+| F8 | `f:RegisterEvent("GET_ITEM_INFO_RECEIVED")` — this event is not present on every 3.3.5 build, and registering an unknown event can error. | Registration is `pcall`ed, and a capped retry timer (20 × 0.5s) refreshes the panel regardless. |
+| F9 | Pop-up rows were appended with `table.insert(f.rows, row)` while being read by index, leaking a row set per pop-up in some paths. | Rows are assigned by index and recycled. |
+| F10 | Panels always reopened at their hardcoded anchor; dragging them was forgotten immediately. | Positions persist per panel in `db.ui`. |
+
+---
+
+## 3. New features (no WeakAura origin)
+
+Labelled as new per the working agreement.
+
+| # | Feature | Where |
+|---|---|---|
+| N1 | Persistent reserve list across sessions | [Core.lua](Core.lua), [Data.lua](Modules/Data.lua) |
+| N2 | `/sr` command set — `list`, `roll`, `scan`, `loot`, `count`, `clear`, `minimap`, `autoreport`, `popup`, `debug` | [Modules/Slash.lua](Modules/Slash.lua) |
+| N3 | Minimap button (left-click list, right-click roll panel, draggable). Replaces the aura's two always-active icon regions, which have no addon equivalent. | [Modules/Minimap.lua](Modules/Minimap.lua) |
+| N4 | **Export** — renders the stored list back into the import format for copying out. The aura was import-only. | [Data:Export](Modules/Data.lua), Export button |
+| N5 | Shift-click an item link into the roll box (wraps `ChatEdit_InsertLink`) | [Modules/RollPanel.lua](Modules/RollPanel.lua) |
+| N6 | Import feedback: item count, reserve count and skipped-line count | [ListPanel](Modules/ListPanel.lua) |
+| N7 | Escape closes the panels (`UISpecialFrames`); panels are clamped to screen | [UI.lua](Modules/UI.lua) |
+| N8 | Options for the pop-up and the auto-report | `db.options` |
+
+---
+
+## 4. 3.3.5a API notes for this port
+
+- **No `C_Timer`.** `SRT:After` / `SRT:Debounce` are a single shared `OnUpdate`
+  driver in [Core.lua](Core.lua). This replaces the aura's dedicated
+  `WA_SR_RollTimerFrame`.
+- **No `WeakAuras.ScanEvents`.** The internal events `WA_SR_COMMAND` and
+  `WA_SR_TEST` became `SRT:SendMessage("SR_ANNOUNCE_ITEM", link)` and a direct
+  call to `LootScan:ScanBags()`.
+- **Group API is WotLK-era**: `GetNumRaidMembers` / `GetNumPartyMembers` /
+  `IsRaidLeader` / `IsRaidOfficer`. `GetNumGroupMembers`, `IsInRaid` and
+  `UnitIsGroupLeader` are Cataclysm and are not used.
+- **`GetContainerNumSlots` / `GetContainerItemLink`** are still globals here;
+  the `C_Container` namespace does not exist.
+- **`START_LOOT_ROLL`** passes `(rollID, rollTime)` on this client.
+- **`GetItemInfo`** returns 10 values, texture last — no `expansionID`,
+  `setID` or `isCraftingReagent`.
+- **`SetBackdrop`** is a native frame method (it only became a mixin in
+  Shadowlands), so no `BackdropTemplate`.
+- Frames are sized with `SetWidth`/`SetHeight` rather than `SetSize`.
+- The combat log is not touched by this addon, so the 3.3.5 argument-order
+  trap does not apply here.
