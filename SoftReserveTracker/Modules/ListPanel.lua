@@ -7,7 +7,8 @@
     Ported from visual_buttons/List/actions in the WeakAura.
     Changes from the original:
       * Import writes to the saved variables, so the list survives a reload.
-      * Added Export, which renders the stored list back into the import format.
+      * Added Export, which renders the stored list back into the import
+        format. It lives on /sr export rather than a third panel button.
       * GET_ITEM_INFO_RECEIVED does not exist on every 3.3.5 build, so the
         refresh it drove is backed by a retry timer, and uncached items are
         primed through a hidden tooltip instead of the visible GameTooltip.
@@ -338,26 +339,16 @@ local function CreatePanel()
 	local importFrame = CreateImportFrame(f)
 	f.importFrame = importFrame
 
-	local btnImport = UI:CreateFlatButton(f, "Import", 90, 24)
-	btnImport:SetPoint("BOTTOM", f, "BOTTOM", -100, 15)
+	local btnImport = UI:CreateFlatButton(f, "Import", 100, 24)
+	btnImport:SetPoint("BOTTOM", f, "BOTTOM", -55, 15)
 	btnImport:SetScript("OnClick", function()
-		importFrame.titleText:SetText("Format: ItemName, ItemID, Player1, Player2...")
+		importFrame.titleText:SetText(IMPORT_HINT)
 		importFrame.box:SetText("")
 		importFrame:Show()
 	end)
 
-	local btnExport = UI:CreateFlatButton(f, "Export", 90, 24)
-	btnExport:SetPoint("BOTTOM", f, "BOTTOM", 0, 15)
-	btnExport:SetScript("OnClick", function()
-		importFrame.titleText:SetText("Ctrl+C to copy, then Cancel.")
-		importFrame.box:SetText(Data:Export())
-		importFrame:Show()
-		importFrame.box:SetFocus()
-		importFrame.box:HighlightText()
-	end)
-
-	local btnClose = UI:CreateFlatButton(f, "Close", 90, 24)
-	btnClose:SetPoint("BOTTOM", f, "BOTTOM", 100, 15)
+	local btnClose = UI:CreateFlatButton(f, "Close", 100, 24)
+	btnClose:SetPoint("BOTTOM", f, "BOTTOM", 55, 15)
 	btnClose:SetScript("OnClick", function() f:Hide() end)
 
 	-- Item cache ----------------------------------------------------------
@@ -380,6 +371,20 @@ function ListPanel:Show()
 	f.searchBox:ClearFocus()
 	f:Show()
 	UpdateList("")
+end
+
+--- Open the list with the current reserves rendered into the paste box, ready
+--- to be copied out. This used to be a third button on the panel; it lives on
+--- /sr export now so the panel keeps just Import and Close.
+function ListPanel:ShowExport()
+	self:Show()
+
+	local importFrame = panel.importFrame
+	importFrame.titleText:SetText("Ctrl+C to copy, then Cancel.")
+	importFrame.box:SetText(Data:Export())
+	importFrame:Show()
+	importFrame.box:SetFocus()
+	importFrame.box:HighlightText()
 end
 
 function ListPanel:Hide()

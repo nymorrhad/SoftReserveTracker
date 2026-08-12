@@ -23,24 +23,29 @@ Built for ChromieCraft / AzerothCore. No library dependencies.
 The shippable addon is the `SoftReserveTracker/` folder — everything else in
 this repo is source material and notes that the client never sees.
 
-**Copy** it into your AddOns directory:
+**Link** it, so edits here are live in game with nothing to copy (PowerShell):
 
-```bash
-cp -r SoftReserveTracker "D:/wotlk-chromie/wotlk-chromie/Interface/AddOns/"
+```powershell
+New-Item -ItemType Junction -Path "<wow>\Interface\AddOns\SoftReserveTracker" -Target "D:\wotlk-chromie-addon\SoftReserveTracker"
 ```
 
-**Or link** it, if you want to edit here and `/reload` in game:
+**Or copy** it, if you would rather not link:
 
 ```bash
-cmd //c mklink /J "D:\wotlk-chromie\wotlk-chromie\Interface\AddOns\SoftReserveTracker" "D:\wotlk-chromie-addon\SoftReserveTracker"
+cp -r SoftReserveTracker "<wow>/Interface/AddOns/"
 ```
 
 Either way the folder in AddOns must be named exactly `SoftReserveTracker`, so
 it matches `SoftReserveTracker.toc` — 3.3.5 will not load an addon whose `.toc`
 filename differs from its folder name.
 
-Restart the client if it was running when you installed; `/reload` alone will
-not pick up a newly added addon.
+### Reloading vs restarting
+
+`/reload` picks up edits to files the `.toc` already lists. **Adding a new file
+requires a full client restart** — 3.3.5 reads the addon's file manifest when
+it builds the addon list at startup, so `/reload` ignores a newly listed file
+and the module behaves as though it does not exist. Same applies to installing
+the addon for the first time.
 
 ## Importing reserves
 
@@ -97,7 +102,8 @@ Warglaive of Azzinoth, 32837, Nymorr, Nymorr, Illidan
   as long as the ID is right.
 - A paste that yields nothing leaves the current list untouched — use **Clear**
   to empty it deliberately.
-- **Export** writes the stored list back out in the simple format.
+- `/sr export` writes the stored list back out in the simple format, ready to
+  copy from the paste box.
 
 ## Commands
 
@@ -105,6 +111,8 @@ Warglaive of Azzinoth, 32837, Nymorr, Nymorr, Illidan
 |---|---|
 | `/sr` | Open the reserve list |
 | `/sr roll [item]` | Open the announce panel, optionally pre-filled |
+| `/sr show` / `/sr hide` | Show or hide the launcher bar |
+| `/sr export` | Copy the reserve list back out |
 | `/sr scan` | Check your bags against the list |
 | `/sr loot` | Re-check the open loot window |
 | `/sr count` | How many items are reserved |
@@ -115,6 +123,11 @@ Warglaive of Azzinoth, 32837, Nymorr, Nymorr, Illidan
 | `/sr debug` | Toggle debug output |
 
 The minimap button is left-click for the list, right-click for the roll panel.
+
+There is also an on-screen **launcher bar** with those same two buttons, for
+when the minimap is buried under other addons. Drag it anywhere — from the bar
+or from the buttons — and right-click it to dismiss. `/sr show` brings it back.
+Its position and whether it is showing both persist.
 
 ## Layout
 

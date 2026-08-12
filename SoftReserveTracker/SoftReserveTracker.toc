@@ -17,4 +17,5 @@ Modules\LootScan.lua
 Modules\ListPanel.lua
 Modules\RollPanel.lua
 Modules\Minimap.lua
+Modules\Launcher.lua
 Modules\Slash.lua

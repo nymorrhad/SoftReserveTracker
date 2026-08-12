@@ -14,9 +14,11 @@ local function Usage()
 	end
 	line("",           "open the reserve list")
 	line("roll [item]", "open the announce panel")
+	line("show / hide", "show or hide the launcher bar")
 	line("scan",       "check your bags against the reserve list")
 	line("loot",       "re-check the open loot window")
 	line("count",      "how many items are reserved")
+	line("export",     "copy the reserve list back out")
 	line("clear",      "delete the reserve list")
 	line("minimap",    "toggle the minimap button")
 	line("autoreport", "toggle the automatic drop report in chat")
@@ -29,8 +31,29 @@ local function HandleCommand(input)
 	local cmd, rest = string.match(input, "^(%S*)%s*(.-)$")
 	cmd = string.lower(cmd or "")
 
-	if cmd == "" or cmd == "list" or cmd == "show" then
+	if cmd == "" or cmd == "list" then
 		SRT.ListPanel:Toggle()
+
+	-- "show"/"hide" drive the launcher bar. They used to be aliases for the
+	-- list panel, which is now just "" and "list".
+	elseif cmd == "show" then
+		SRT.Launcher:Show()
+		SRT:Print("Launcher bar shown. Drag to move, right-click it to hide.")
+
+	elseif cmd == "hide" then
+		SRT.Launcher:Hide()
+		SRT:Print("Launcher bar hidden. |cffffcc00/sr show|r brings it back.")
+
+	elseif cmd == "bar" then
+		local shown = SRT.Launcher:Toggle()
+		SRT:Print("Launcher bar " .. (shown and "shown." or "hidden."))
+
+	elseif cmd == "export" then
+		if SRT.Data:IsEmpty() then
+			SRT:Print("Nothing to export -- the reserve list is empty.")
+		else
+			SRT.ListPanel:ShowExport()
+		end
 
 	elseif cmd == "roll" or cmd == "announce" then
 		if rest and rest ~= "" then

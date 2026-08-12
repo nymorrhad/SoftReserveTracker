@@ -70,6 +70,9 @@ local defaults = {
 		hide  = false,
 		angle = 200,
 	},
+	bar = {
+		hidden = false,   -- the on-screen List/Roll launcher
+	},
 	ui = {},                     -- per-frame saved positions
 }
 
