@@ -101,12 +101,23 @@ their word and drops to tier 3.
   rolling until they like the result. Everyone else gets one.
 - Only `1–100` and `1–99` are understood. Other ranges are ignored rather than
   compared against main rolls as equals.
-- A roll made in the **10 seconds before** the announce still counts — people
-  roll the moment they see the item, often a beat before the call goes out.
 - A roll made **after** the result is tagged `late`, logged, and cannot win.
+- Rolls made **before** the announce are ignored by default. `/sr earlyroll N`
+  counts them, but announcing items back to back it cannot tell a trailing roll
+  for the last item from an eager one for the next.
 - Ties are called out for a reroll rather than resolved arbitrarily.
 - **Every outcome is announced**, including nobody rolling at all — silence
   reads as a missed call.
+
+### Rolls with no item
+
+The loot master often calls a roll by hand, for something the addon was never
+told about. Those rolls used to vanish. Now they gather in the same window with
+**no countdown** — you can see who rolled what, and press **Log** to keep them in
+the history. Nothing becomes owed, since there is no item behind them.
+
+`/sr rolls` reopens the window, `/sr looserolls` turns the whole thing off.
+Announcing a real item clears them, and says so.
 
 ### Roll history
 
@@ -229,6 +240,10 @@ The countdown length is the **sec** box on the announce panel (5–300), or
 | `/sr fill` | Put owed items into the open trade window |
 | `/sr autofill` | Toggle filling the trade window automatically |
 | `/sr glow` | Toggle highlighting owed items in your bags |
+| `/sr rolls` | Show rolls made with no item announced |
+| `/sr looserolls` | Toggle collecting those rolls at all |
+| `/sr earlyroll N` | Count rolls made N seconds before the announce (0 = off) |
+| `/sr consume` | Toggle spending a reserve when its owner wins |
 | `/sr tracking` | Toggle roll tracking |
 | `/sr export` | Copy the reserve list back out |
 | `/sr scan` | Check your bags against the list |

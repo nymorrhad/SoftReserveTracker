@@ -459,6 +459,48 @@ function Data:Export()
 	return table.concat(lines, "\n")
 end
 
+--- Drop a player from an item's reserves entirely, after they have won it.
+---
+--- Winning takes them out of that item for good, however many reserves they
+--- held: three reserves buy three rolls at one drop, not three drops. If the
+--- same item comes off another boss it is contested by whoever has not won it
+--- yet.
+---
+--- Returns the number of reserves removed.
+function Data:ConsumeReserve(itemID, playerName)
+	local l = list()
+	if not l or not itemID or not playerName then return 0 end
+
+	local players = l.byID[itemID]
+	if not players then return 0 end
+
+	local lower = string.lower(playerName)
+	local removed = 0
+
+	-- Backwards, so removing does not skip the element after each match.
+	for i = #players, 1, -1 do
+		if string.lower(players[i]) == lower then
+			table.remove(players, i)
+			removed = removed + 1
+		end
+	end
+
+	if removed == 0 then return 0 end
+
+	-- An item nobody has left on it is no longer a reserved item at all, so it
+	-- stops being announced and drops out of the list.
+	if #players == 0 then
+		l.byID[itemID] = nil
+		l.names[itemID] = nil
+		for name, id in pairs(l.nameID) do
+			if id == itemID then l.nameID[name] = nil end
+		end
+	end
+
+	SRT:SendMessage("SR_LIST_CHANGED")
+	return removed
+end
+
 function Data:Clear()
 	local l = list()
 	if not l then return end

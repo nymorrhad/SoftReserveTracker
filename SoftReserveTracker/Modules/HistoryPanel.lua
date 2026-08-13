@@ -41,7 +41,7 @@ local UpdateList   -- forward declaration: the click handler below calls it
 --- The history shows the name alone, so it can be shortened without cutting
 --- through the link's escape sequence. Returns name, colour.
 local function ItemLabel(link)
-	if not link then return "?", nil end
+	if not link then return "rolls with no item", nil end
 	local name = string.match(link, "%[(.-)%]")
 	local colour = string.match(link, "|c(%x%x%x%x%x%x%x%x)")
 	return name or link, colour

@@ -68,11 +68,16 @@ local defaults = {
 		trackRolls     = true,   -- watch for /roll results after announcing an item
 		rollDuration   = 30,     -- seconds the roll window stays open
 		announceWinner = true,   -- call the outcome in chat when the timer ends
-		earlyRollWindow = 10,    -- seconds before the announce that a roll still counts
+		-- Seconds before an announce in which an existing roll still counts.
+		-- Off by default: announcing items back to back, it cannot tell a
+		-- trailing roll for the last item from an eager one for the next.
+		earlyRollWindow = 0,
 		historyLimit    = 50,    -- rolls kept in the log
 		autoFillTrade      = true,  -- drop owed items into an opened trade window
 		autoMarkDelivered  = true,  -- mark the log when a trade completes
 		glowOwed           = true,  -- highlight owed items in the bags
+		consumeReserveOnWin = true, -- a won reserve is spent and leaves the list
+		looseRolls          = true, -- gather rolls made with no item announced
 	},
 	minimap = {
 		hide  = false,

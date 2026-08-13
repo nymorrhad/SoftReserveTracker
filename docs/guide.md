@@ -318,6 +318,10 @@ which tells you which case you're in.
 | `/sr finish` | End the running roll now |
 | `/sr cancel` | Abandon the running roll |
 | `/sr rolltime N` | Seconds the roll window stays open (5–300) |
+| `/sr rolls` | Show rolls made with no item announced |
+| `/sr looserolls` | Toggle collecting those rolls at all |
+| `/sr earlyroll N` | Count rolls made N seconds before the announce (0 = off) |
+| `/sr consume` | Toggle spending a reserve when its owner wins |
 | `/sr tracking` | Toggle roll tracking |
 | `/sr history` | Open the roll history (`/sr history clear` wipes it) |
 | `/sr owed` | Items won but not handed over yet |

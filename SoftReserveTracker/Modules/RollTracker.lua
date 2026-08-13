@@ -201,6 +201,7 @@ local function PushHistory()
 		winnerRoll = session.winner and session.winner.roll or nil,
 		winnerSR   = session.winner and session.winner.isSR or false,
 		tie        = (session.tied and #session.tied > 1) or false,
+		manual     = session.loose or nil,
 		rolls      = SnapshotRolls(),
 	}
 
@@ -236,6 +237,9 @@ end
 --- bags, so it should never appear in the owed list or the deliveries window.
 function RollTracker:IsDeliverable(entry)
 	if not (entry and entry.winner and not entry.tie) then return false end
+
+	-- A loose roll has no item behind it, so there is nothing to hand over.
+	if not entry.itemID then return false end
 
 	local player = UnitName("player")
 	if player and string.lower(entry.winner) == string.lower(player) then
@@ -335,17 +339,25 @@ end
 
 --- Ends the roll while it runs, dismisses the result once it is over.
 local function UpdateButtons()
-	local finished = session and session.finished
-	panel.btnAction.text:SetText(finished and "Close" or "Finish")
+	if session and session.loose then
+		panel.btnAction.text:SetText("Log")
+	elseif session and session.finished then
+		panel.btnAction.text:SetText("Close")
+	else
+		panel.btnAction.text:SetText("Finish")
+	end
 end
 
 local function UpdatePanel()
 	if not panel or not session then return end
 
 	UpdateButtons()
-	panel.itemText:SetText(session.link or "")
+	panel.itemText:SetText(session.link or "|cff888888rolls with no item called|r")
 
-	if session.finished then
+	if session.loose then
+		panel.statusText:SetText(string.format(
+			"|cffffcc00loose|r |cff888888. %d rolled . Log to keep them|r", #session.rolls))
+	elseif session.finished then
 		if session.winner and #session.tied > 1 then
 			panel.statusText:SetText("|cffff8800tie on " .. session.winner.roll .. " -- reroll|r")
 		elseif session.winner then
@@ -386,7 +398,7 @@ local function UpdatePanel()
 end
 
 local function OnUpdate()
-	if not session or session.finished then return end
+	if not session or session.finished or session.loose then return end
 	if GetTime() >= session.endsAt then
 		RollTracker:Finish()
 	else
@@ -441,7 +453,9 @@ local function CreatePanel()
 	local btnAction = UI:CreateFlatButton(f, "Finish", 70, 18)
 	btnAction:SetPoint("BOTTOMRIGHT", -8, 7)
 	btnAction:SetScript("OnClick", function()
-		if session and not session.finished then
+		if session and session.loose then
+			RollTracker:LogLoose()
+		elseif session and not session.finished then
 			RollTracker:Finish()
 		else
 			RollTracker:Cancel()
@@ -468,7 +482,11 @@ local function CreatePanel()
 	-- is refused, because a countdown that keeps running out of sight would
 	-- announce a winner over rolls nobody could see.
 	f:SetScript("OnHide", function(self)
-		if session and not session.finished then self:Show() end
+		-- A running roll owns the window; a loose collection does not, so it
+		-- can be dismissed like any other frame.
+		if session and not session.finished and not session.loose then
+			self:Show()
+		end
 	end)
 
 	return f
@@ -495,6 +513,11 @@ function RollTracker:Start(itemLink)
 		end
 	end
 
+	if session and session.loose and #session.rolls > 0 then
+		SRT:Print("|cff888888" .. #session.rolls
+			.. " loose roll(s) cleared -- they were not for this item.|r")
+	end
+
 	session = {
 		link      = itemLink,
 		itemID    = itemID,
@@ -505,16 +528,19 @@ function RollTracker:Start(itemLink)
 		endsAt    = GetTime() + (SRT.db.options.rollDuration or 30),
 	}
 
-	-- People roll the moment they see the item, often a beat before the call
-	-- goes out. Those rolls are already buffered, so take the recent ones --
-	-- but only ones no earlier roll has already claimed, or a fast second
-	-- announce would inherit the previous item's rolls and then reject the
-	-- real ones as duplicates.
-	local cutoff = GetTime() - (SRT.db.options.earlyRollWindow or 10)
-	for _, r in ipairs(recentRolls) do
-		if not r.used and r.at >= cutoff then
-			r.used = true
-			AddToSession(r.name, r.roll, r.high, false)
+	-- People sometimes roll a beat before the call goes out, and those rolls
+	-- are already buffered. Taking them is opt-in and off by default: a loose
+	-- roll is indistinguishable from a trailing roll for the item that was just
+	-- settled, so announcing items back to back would drag the previous item's
+	-- rolls into the new one.
+	local window = SRT.db.options.earlyRollWindow or 0
+	if window > 0 then
+		local cutoff = GetTime() - window
+		for _, r in ipairs(recentRolls) do
+			if not r.used and r.at >= cutoff then
+				r.used = true
+				AddToSession(r.name, r.roll, r.high, false)
+			end
 		end
 	end
 
@@ -532,8 +558,29 @@ function RollTracker:Finish()
 	session.winner   = winner
 	session.tied     = tied
 
+
+
 	UpdatePanel()
 	PushHistory()
+
+	-- A won reserve is a spent reserve. Only on a clean win by someone who
+	-- actually reserved it: a tie is unresolved, and a non-reserver taking it
+	-- on an open roll has no reserve to spend.
+	if SRT.db.options.consumeReserveOnWin
+		and winner and winner.isSR and #tied == 1
+	then
+		local removed = Data:ConsumeReserve(session.itemID, winner.name)
+		if removed > 0 then
+			local others = Data:GetPlayers(session.itemID)
+			local left = others and #others or 0
+
+			SRT:Print(winner.name .. " is off this item's reserves"
+				.. (removed > 1 and (" (" .. removed .. " reserves)") or "")
+				.. (left > 0
+					and (" -- " .. left .. " reserve(s) still on it.")
+					or " -- nobody else has it reserved."))
+		end
+	end
 
 	-- Every outcome is announced, including no rolls at all.
 	if SRT.db.options.announceWinner then
@@ -558,6 +605,8 @@ function RollTracker:Cancel()
 
 	local wasRunning = not session.finished
 	session = nil
+
+
 	if panel then panel:Hide() end
 	if wasRunning then SRT:Print("Roll cancelled.") end
 end
@@ -573,6 +622,61 @@ end
 
 function RollTracker:GetSession()
 	return session
+end
+
+--- Start collecting rolls that belong to no announced item.
+---
+--- The loot master often calls a roll by hand -- in chat, or for something the
+--- addon was never told about. Those rolls used to vanish. Now they gather in
+--- the same window with no countdown attached, so at least they can be seen and
+--- kept.
+local function StartLoose()
+	session = {
+		loose     = true,
+		reservers = {},
+		rolls     = {},
+		counts    = {},
+	}
+
+	local f = CreatePanel()
+	Dock(f)
+	f:Show()
+end
+
+--- Write a loose collection to the log and close it. There is no item, so the
+--- winner is simply the highest roll and nothing becomes owed.
+function RollTracker:LogLoose()
+	if not session or not session.loose then return end
+
+	if #session.rolls == 0 then
+		SRT:Print("No rolls to log.")
+		return
+	end
+
+	local winner, tied = DetermineWinner()
+	session.winner   = winner
+	session.tied     = tied
+	session.finished = true
+
+	local count = #session.rolls
+	PushHistory()
+
+	SRT:Print("Logged " .. count .. " loose roll(s)"
+		.. (winner and (" -- highest " .. winner.name .. " with " .. winner.roll) or "")
+		.. ".")
+
+	session = nil
+	if panel then panel:Hide() end
+end
+
+--- Reopen the loose window, if rolls are being collected.
+function RollTracker:ShowLoose()
+	if session and session.loose then
+		CreatePanel():Show()
+		UpdatePanel()
+		return true
+	end
+	return false
 end
 
 -- ---------------------------------------------------------------------------
@@ -613,7 +717,13 @@ local function OnSystemMessage(_, msg)
 		used = session ~= nil,
 	})
 
-	if not session then return end
+	-- Nothing announced: gather it rather than drop it on the floor.
+	if not session then
+		if not SRT.db.options.looseRolls then return end
+		StartLoose()
+		if AddToSession(name, roll, high, false) then UpdatePanel() end
+		return
+	end
 
 	if session.finished then
 		if AddToSession(name, roll, high, true) then

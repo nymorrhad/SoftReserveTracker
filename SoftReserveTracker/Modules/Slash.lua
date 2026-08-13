@@ -24,6 +24,10 @@ local function Usage()
 	line("deliver",    "open the deliveries window")
 	line("fill",       "put owed items into the open trade window")
 	line("glow",       "toggle highlighting owed items in your bags")
+	line("consume",    "toggle spending a reserve when its owner wins")
+	line("rolls",      "show rolls made with no item announced")
+	line("looserolls", "toggle collecting those rolls at all")
+	line("earlyroll N", "count rolls made N seconds before the announce (0 = off)")
 	line("autofill",   "toggle filling the trade window automatically")
 	line("tracking",   "toggle roll tracking")
 	line("scan",       "check your bags against the reserve list")
@@ -100,6 +104,38 @@ local function HandleCommand(input)
 
 	elseif cmd == "fill" then
 		SRT.Trade:AutoFill(true)
+
+	elseif cmd == "rolls" or cmd == "loose" then
+		if not SRT.RollTracker:ShowLoose() then
+			SRT:Print("No loose rolls being collected right now.")
+		end
+
+	elseif cmd == "looserolls" then
+		local o = SRT.db.options
+		o.looseRolls = not o.looseRolls
+		SRT:Print("Collecting rolls with no item announced is "
+			.. (o.looseRolls and "|cff00ff00on|r." or "|cffff0000off|r."))
+
+	elseif cmd == "earlyroll" then
+		local seconds = tonumber(rest)
+		if seconds and seconds >= 0 and seconds <= 30 then
+			SRT.db.options.earlyRollWindow = math.floor(seconds)
+			SRT:Print(seconds > 0
+				and ("Rolls up to " .. seconds .. "s before an announce will count.")
+				or "Only rolls made after the announce will count.")
+		else
+			local w = SRT.db.options.earlyRollWindow or 0
+			SRT:Print("Early-roll window is " .. w .. "s"
+				.. (w == 0 and " (off)." or ".") .. " Use |cffffcc00/sr earlyroll 5|r (0-30).")
+			SRT:Print("|cff888888Above 0, a roll left over from the previous item can be"
+				.. " pulled into the next one.|r")
+		end
+
+	elseif cmd == "consume" then
+		local o = SRT.db.options
+		o.consumeReserveOnWin = not o.consumeReserveOnWin
+		SRT:Print("Spending a reserve on a win is "
+			.. (o.consumeReserveOnWin and "|cff00ff00on|r." or "|cffff0000off|r."))
 
 	elseif cmd == "glow" then
 		local o = SRT.db.options
