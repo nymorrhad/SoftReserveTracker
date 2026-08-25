@@ -35,7 +35,7 @@ SRT.Trade = Trade
 local PANEL_WIDTH  = 300
 local ROW_HEIGHT   = 24
 local ICON_SIZE    = 22
-local NAME_WIDTH   = 104   -- room for the name between the icon and the winner
+local NAME_WIDTH   = 96   -- room for the name between the icon and the winner
 local MAX_ROWS     = 12
 local MAX_REFRESH  = 20    -- give the server ~10s to answer item queries
 
@@ -648,18 +648,30 @@ local function CreateRow(parent, index)
 	end)
 	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+	-- Write it off without claiming it was handed over: it went to somebody
+	-- else, the winner passed, or it was rolled on by mistake. Anchored first
+	-- so the rest of the row hangs off it.
+	row.dismiss = UI:CreateFlatButton(row, "x", 18, 18)
+	row.dismiss:SetPoint("RIGHT", -2, 0)
+	row.dismiss:SetScript("OnClick", function(self)
+		if self.entry and SRT.RollTracker:Dismiss(self.entry) then
+			SRT:Print("Dropped " .. (self.entry.link or "that item")
+				.. " from deliveries. It is still in the roll history.")
+		end
+	end)
+
 	row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.who:SetPoint("RIGHT", -60, 0)
 	row.who:SetJustifyH("RIGHT")
-	row.who:SetWidth(78)
+	row.who:SetWidth(74)
 
 	-- Deliberately a plain button. It was a SecureActionButton running
 	-- "/target <name>", which worked, but a protected frame cannot have its
 	-- visibility changed in combat -- and that made this whole window
 	-- unopenable mid-fight, which is exactly when it is wanted. Trading by unit
 	-- token needs no targeting and no secure template.
-	row.button = UI:CreateFlatButton(row, "Trade", 54, 18)
-	row.button:SetPoint("RIGHT", -2, 0)
+	row.button = UI:CreateFlatButton(row, "Trade", 48, 18)
+	row.button:SetPoint("RIGHT", row.dismiss, "LEFT", -4, 0)
+	row.who:SetPoint("RIGHT", row.button, "LEFT", -6, 0)
 	row.button:SetScript("OnClick", function(self)
 		if self.winner then Trade:OpenWith(self.winner) end
 	end)
@@ -709,6 +721,7 @@ local function UpdateList()
 				.. (colour and "|r" or ""))
 			row.who:SetText(Data:ColorName(entry.winner or "?"))
 			row.button.winner = entry.winner
+			row.dismiss.entry = entry
 			row.itemLink = entry.link
 
 			local _, _, _, _, _, _, _, _, _, texture = GetItemInfo(entry.itemID or 0)

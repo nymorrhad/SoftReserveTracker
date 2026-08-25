@@ -25,6 +25,8 @@ local function Usage()
 	line("fill",       "put owed items into the open trade window")
 	line("glow",       "toggle highlighting owed items in your bags")
 	line("consume",    "toggle spending a reserve when its owner wins")
+	line("countdown",  "toggle \"rolling ends in N seconds\" calls")
+	line("tiebreak",   "toggle rerolling a tie automatically")
 	line("rolls",      "show rolls made with no item announced")
 	line("looserolls", "toggle collecting those rolls at all")
 	line("earlyroll N", "count rolls made N seconds before the announce (0 = off)")
@@ -130,6 +132,18 @@ local function HandleCommand(input)
 			SRT:Print("|cff888888Above 0, a roll left over from the previous item can be"
 				.. " pulled into the next one.|r")
 		end
+
+	elseif cmd == "tiebreak" then
+		local o = SRT.db.options
+		o.autoTieBreak = not o.autoTieBreak
+		SRT:Print("Rerolling a tie automatically is "
+			.. (o.autoTieBreak and "|cff00ff00on|r." or "|cffff0000off|r."))
+
+	elseif cmd == "countdown" then
+		local o = SRT.db.options
+		o.countdownWarnings = not o.countdownWarnings
+		SRT:Print("Countdown calls in raid chat are "
+			.. (o.countdownWarnings and "|cff00ff00on|r." or "|cffff0000off|r."))
 
 	elseif cmd == "consume" then
 		local o = SRT.db.options

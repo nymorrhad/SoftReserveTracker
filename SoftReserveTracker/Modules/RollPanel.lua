@@ -17,7 +17,8 @@ local UI = SRT.UI
 local RollPanel = {}
 SRT.RollPanel = RollPanel
 
-local PANEL_WIDTH, PANEL_HEIGHT = 250, 70
+-- Width matches the roll list that docks beneath it, so the two read as one.
+local PANEL_WIDTH, PANEL_HEIGHT = 260, 70
 
 local panel, editBox
 

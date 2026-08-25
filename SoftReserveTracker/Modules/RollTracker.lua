@@ -31,12 +31,27 @@ local UI, Data = SRT.UI, SRT.Data
 local RollTracker = {}
 SRT.RollTracker = RollTracker
 
-local PANEL_WIDTH = 250
+-- Laid out as columns under a header, in the compact style of the roll windows
+-- people already know, kept in ElvUI's flat idiom: thin borders, dark fill, no
+-- gradients. None of that addon's code is used -- only the arrangement, which
+-- is a common one.
+local PANEL_WIDTH = 260
 local MAX_ROWS    = 10
-local ROW_HEIGHT  = 15
-local HEADER_SPACE, FOOTER_SPACE = 42, 30
+local ROW_HEIGHT  = 13
+local HEADER_SPACE, FOOTER_SPACE = 56, 30
+
+local ROW_INSET   = 8                        -- row width is the panel less this
+local COL_RANK    = 16                       -- "1."
+local COL_ROLL    = 34
+local COL_TAG     = 38
 
 local RECENT_WINDOW = 60   -- seconds of roll buffer kept for back-filling
+
+-- Seconds remaining at which the raid gets a heads-up.
+local COUNTDOWN_MARKS = { 10, 5 }
+
+-- How many reroll rounds before a tie is simply reported unresolved.
+local MAX_TIE_ROUNDS = 3
 
 local session       -- the roll in progress or just finished, or nil
 local panel
@@ -76,10 +91,30 @@ local function TierFor(isSR, high)
 	return 3
 end
 
+--- Only the current round's rolls decide anything. Earlier rounds stay on the
+--- session so the log keeps the whole story.
+local function CurrentRolls()
+	if not session then return {} end
+
+	local round = session.round or 1
+	local out = {}
+	for _, r in ipairs(session.rolls) do
+		if (r.round or 1) == round then table.insert(out, r) end
+	end
+	return out
+end
+
 --- How many times this player may roll: once per reserve they hold on the
 --- item, and once for everybody else. Reserving an item three times buys three
 --- rolls, which is the whole point of reserving it more than once.
+---
+--- A reroll round is closed to everyone but the players who tied, and gives
+--- them one roll each -- reserves already had their say in the round that tied.
 local function AllowanceFor(key)
+	if session.tieBreak then
+		return session.tieBreak[key] and 1 or 0
+	end
+
 	local reserved = session.reservers[key] or 0
 	return reserved > 0 and reserved or 1
 end
@@ -105,6 +140,7 @@ local function AddToSession(name, roll, high, late)
 		srCount = srCount,
 		tier    = TierFor(isSR, high),
 		late    = late or nil,
+		round   = session.round or 1,
 	})
 
 	return true
@@ -122,8 +158,10 @@ end
 --- Best occupied tier, then highest roll inside it. Late rolls never count.
 --- Returns winner, tied (tied always contains the winner).
 local function DetermineWinner()
+	local rolls = CurrentRolls()
+
 	local bestTier
-	for _, r in ipairs(session.rolls) do
+	for _, r in ipairs(rolls) do
 		if not r.late and (not bestTier or r.tier < bestTier) then
 			bestTier = r.tier
 		end
@@ -131,7 +169,7 @@ local function DetermineWinner()
 	if not bestTier then return nil, {} end
 
 	local best, tied = nil, {}
-	for _, r in ipairs(session.rolls) do
+	for _, r in ipairs(rolls) do
 		if not r.late and r.tier == bestTier then
 			if not best or r.roll > best.roll then
 				best, tied = r, { r }
@@ -155,11 +193,64 @@ local function DetermineWinner()
 	return best, unique
 end
 
+--- "Rolling ends in N seconds", to the raid.
+--- Reopen the roll for the players who tied, and nobody else.
+---
+--- Saying "please reroll" and then listening for nothing was the gap: those
+--- rerolls landed in the loose-roll window and never decided the item.
+local function StartTieBreak(tied)
+	session.round    = (session.round or 1) + 1
+	session.tieBreak = {}
+	for _, r in ipairs(tied) do
+		session.tieBreak[string.lower(r.name)] = true
+	end
+
+	-- Fresh allowances and a fresh countdown for the new round.
+	session.counts = {}
+	session.warned = {}
+
+	local duration = SRT.db.options.rollDuration or 30
+	session.endsAt = GetTime() + duration
+	for _, mark in ipairs(COUNTDOWN_MARKS) do
+		if mark >= duration then session.warned[mark] = true end
+	end
+
+	return duration
+end
+
+local function AnnounceTieBreak(value, tied, seconds)
+	local Announce = SRT.Announce
+	if not Announce:HasPermission() then return end
+
+	local names = {}
+	for _, r in ipairs(tied) do table.insert(names, r.name) end
+
+	-- Raid warning, like the original call: this is asking for rolls, not
+	-- reporting a result.
+	SendChatMessage("Tie on " .. value .. " for " .. session.link .. ": "
+		.. table.concat(names, ", ") .. " -- reroll now, " .. seconds .. " seconds.",
+		Announce:GetChannel(true))
+end
+
+local function AnnounceCountdown(seconds)
+	local Announce = SRT.Announce
+	if not Announce:HasPermission() then return end
+
+	SendChatMessage("Rolling ends in " .. seconds .. " seconds",
+		Announce:GetChannel(false))
+end
+
+--- The result goes to raid chat, never raid warning.
+---
+--- Other roll addons watch raid warning to decide a roll has been called, so
+--- announcing the winner there pops their roll window open for the whole raid
+--- every time an item is settled. The call to action is worth a warning; the
+--- result is not.
 local function AnnounceOutcome(winner, tied)
 	local Announce = SRT.Announce
 	if not Announce:HasPermission() then return end
 
-	local channel = Announce:GetChannel(true)
+	local channel = Announce:GetChannel(false)
 
 	if not winner then
 		-- Worth saying out loud: silence reads as "the call was missed".
@@ -185,6 +276,7 @@ local function SnapshotRolls()
 		table.insert(out, {
 			name = r.name, roll = r.roll, tier = r.tier,
 			range = r.range, isSR = r.isSR, srCount = r.srCount, late = r.late,
+			round = r.round,
 		})
 	end
 	return out
@@ -265,7 +357,32 @@ function RollTracker:SetDelivered(entry, delivered)
 end
 
 function RollTracker:ToggleDelivered(entry)
-	return self:SetDelivered(entry, not (entry and entry.delivered))
+	-- Anything already settled -- handed over or written off -- goes back to
+	-- outstanding. This is the way back from a dismissal.
+	if entry and (entry.delivered or entry.dismissed) then
+		entry.delivered   = nil
+		entry.deliveredAt = nil
+		entry.dismissed   = nil
+		SRT:SendMessage("SR_HISTORY_CHANGED")
+		return true
+	end
+
+	return self:SetDelivered(entry, true)
+end
+
+--- Write an item off the outstanding list without claiming it was handed over.
+---
+--- It went to somebody else, the winner passed, or it was rolled on by mistake.
+--- The log entry stays exactly as it was, because that record is the whole
+--- point when a result is disputed later.
+function RollTracker:Dismiss(entry)
+	if not self:IsDeliverable(entry) then return false end
+
+	entry.dismissed   = true
+	entry.dismissedAt = time()
+
+	SRT:SendMessage("SR_HISTORY_CHANGED")
+	return true
 end
 
 --- Items that were won and have not been handed over yet, oldest first so the
@@ -276,7 +393,9 @@ function RollTracker:GetOwed()
 
 	for i = #history, 1, -1 do
 		local entry = history[i]
-		if self:IsDeliverable(entry) and not entry.delivered then
+		if self:IsDeliverable(entry)
+			and not entry.delivered and not entry.dismissed
+		then
 			table.insert(owed, entry)
 		end
 	end
@@ -293,28 +412,65 @@ end
 -- Panel
 -- ---------------------------------------------------------------------------
 
+--- One line of the list: place, who, what they rolled, and why it counts.
 local function CreateRow(parent, index)
 	local row = CreateFrame("Frame", nil, parent)
-	UI:SetSize(row, PANEL_WIDTH - 16, ROW_HEIGHT)
+	UI:SetSize(row, PANEL_WIDTH - ROW_INSET * 2, ROW_HEIGHT)
 	row:SetPoint("TOP", 0, -(HEADER_SPACE + (index - 1) * ROW_HEIGHT))
 
+	row.rank = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	row.rank:SetPoint("LEFT", 0, 0)
+	row.rank:SetJustifyH("RIGHT")
+	row.rank:SetWidth(COL_RANK)
+
 	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.name:SetPoint("LEFT", 4, 0)
+	row.name:SetPoint("LEFT", row.rank, "RIGHT", 5, 0)
 	row.name:SetJustifyH("LEFT")
-	row.name:SetWidth(142)
+	row.name:SetWidth(PANEL_WIDTH - ROW_INSET * 2 - COL_RANK - COL_ROLL - COL_TAG - 14)
 
 	row.roll = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.roll:SetPoint("RIGHT", -38, 0)
+	row.roll:SetPoint("RIGHT", -(COL_TAG + 4), 0)
 	row.roll:SetJustifyH("RIGHT")
-	row.roll:SetWidth(40)
+	row.roll:SetWidth(COL_ROLL)
 
 	-- Wide enough for "SRx3" and "late".
-	row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.tag:SetPoint("RIGHT", -2, 0)
+	row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	row.tag:SetPoint("RIGHT", 0, 0)
 	row.tag:SetJustifyH("RIGHT")
-	row.tag:SetWidth(34)
+	row.tag:SetWidth(COL_TAG)
 
 	return row
+end
+
+--- Column labels and a hairline, so the numbers read as a table rather than a
+--- run-on line. The rule is a plain 1px fill, which is what ElvUI uses.
+local function CreateHeader(f)
+	local head = CreateFrame("Frame", nil, f)
+	UI:SetSize(head, PANEL_WIDTH - ROW_INSET * 2, 12)
+	head:SetPoint("TOP", 0, -40)
+
+	local function label(text, justify)
+		local fs = head:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		fs:SetJustifyH(justify)
+		fs:SetText(text)
+		return fs
+	end
+
+	local who = label("PLAYER", "LEFT")
+	who:SetPoint("LEFT", COL_RANK + 5, 0)
+
+	local roll = label("ROLL", "RIGHT")
+	roll:SetPoint("RIGHT", -(COL_TAG + 4), 0)
+	roll:SetWidth(COL_ROLL)
+
+	local rule = f:CreateTexture(nil, "ARTWORK")
+	rule:SetTexture("Interface\Buttons\WHITE8X8")
+	rule:SetVertexColor(1, 1, 1, 0.12)
+	rule:SetHeight(1)
+	rule:SetPoint("TOPLEFT", ROW_INSET, -52)
+	rule:SetPoint("TOPRIGHT", -ROW_INSET, -52)
+
+	return head
 end
 
 --- SR for a reserved main roll, the range for an off-spec roll, late for one
@@ -354,9 +510,11 @@ local function UpdatePanel()
 	UpdateButtons()
 	panel.itemText:SetText(session.link or "|cff888888rolls with no item called|r")
 
+	local rolls = CurrentRolls()
+
 	if session.loose then
 		panel.statusText:SetText(string.format(
-			"|cffffcc00loose|r |cff888888. %d rolled . Log to keep them|r", #session.rolls))
+			"|cffffcc00loose|r |cff888888. %d rolled . Log to keep them|r", #rolls))
 	elseif session.finished then
 		if session.winner and #session.tied > 1 then
 			panel.statusText:SetText("|cffff8800tie on " .. session.winner.roll .. " -- reroll|r")
@@ -368,14 +526,20 @@ local function UpdatePanel()
 		end
 	else
 		local left = math.max(0, session.endsAt - GetTime())
-		panel.statusText:SetText(string.format("|cffffcc00%.0fs|r |cff888888. %d rolled|r",
-			left, #session.rolls))
+
+		-- A reroll round says so, and how many are still in it.
+		local prefix = session.tieBreak
+			and string.format("|cffff8800reroll|r |cff888888. %d in|r . ", #rolls)
+			or ""
+
+		panel.statusText:SetText(prefix
+			.. string.format("|cffffcc00%.0fs|r |cff888888. %d rolled|r", left, #rolls))
 	end
 
-	SortRolls(session.rolls)
+	SortRolls(rolls)
 
 	for i = 1, MAX_ROWS do
-		local data = session.rolls[i]
+		local data = rolls[i]
 		local row = panel.rows[i]
 
 		if data then
@@ -383,7 +547,8 @@ local function UpdatePanel()
 				row = CreateRow(panel, i)
 				panel.rows[i] = row
 			end
-			row.name:SetText(i .. ". " .. Data:ColorName(data.name))
+			row.rank:SetText(i .. ".")
+			row.name:SetText(Data:ColorName(data.name))
 			row.roll:SetText(tostring(data.roll))
 			row.tag:SetText(TagFor(data))
 			row:Show()
@@ -393,17 +558,29 @@ local function UpdatePanel()
 	end
 
 	-- Only the top MAX_ROWS are drawn; the status line carries the true total.
-	local shown = math.min(#session.rolls, MAX_ROWS)
+	local shown = math.min(#rolls, MAX_ROWS)
 	panel:SetHeight(HEADER_SPACE + math.max(shown, 1) * ROW_HEIGHT + FOOTER_SPACE)
 end
 
 local function OnUpdate()
 	if not session or session.finished or session.loose then return end
+
 	if GetTime() >= session.endsAt then
 		RollTracker:Finish()
-	else
-		UpdatePanel()
+		return
 	end
+
+	if SRT.db.options.countdownWarnings then
+		local left = session.endsAt - GetTime()
+		for _, mark in ipairs(COUNTDOWN_MARKS) do
+			if left <= mark and not session.warned[mark] then
+				session.warned[mark] = true
+				AnnounceCountdown(mark)
+			end
+		end
+	end
+
+	UpdatePanel()
 end
 
 --- Hang the roll list under the announce panel when that panel is open, so the
@@ -473,6 +650,8 @@ local function CreatePanel()
 		if not self.docked then UI:SavePosition(self, "rolltracker") end
 	end)
 
+	CreateHeader(f)
+
 	f:SetScript("OnUpdate", OnUpdate)
 	f.rows = {}
 	panel = f
@@ -525,8 +704,17 @@ function RollTracker:Start(itemLink)
 		reserved  = players ~= nil,
 		rolls     = {},
 		counts    = {},          -- key -> rolls made so far
+		round     = 1,           -- rises with each reroll after a tie
 		endsAt    = GetTime() + (SRT.db.options.rollDuration or 30),
+		warned    = {},          -- countdown marks already called
 	}
+
+	-- A mark at or beyond the whole duration would fire immediately, so a 5
+	-- second roll never announces "ends in 10 seconds".
+	local duration = SRT.db.options.rollDuration or 30
+	for _, mark in ipairs(COUNTDOWN_MARKS) do
+		if mark >= duration then session.warned[mark] = true end
+	end
 
 	-- People sometimes roll a beat before the call goes out, and those rolls
 	-- are already buffered. Taking them is opt-in and off by default: a loose
@@ -554,6 +742,23 @@ function RollTracker:Finish()
 	if not session or session.finished then return end
 
 	local winner, tied = DetermineWinner()
+
+	-- A tie reopens the roll for the tied players rather than ending here.
+	-- Capped, so a run of identical rolls cannot loop forever.
+	if winner and #tied > 1
+		and SRT.db.options.autoTieBreak
+		and (session.round or 1) < MAX_TIE_ROUNDS
+	then
+		local seconds = StartTieBreak(tied)
+		AnnounceTieBreak(winner.roll, tied, seconds)
+
+		SRT:Print("Tie on " .. winner.roll .. " -- rerolling, only "
+			.. #tied .. " player(s) can roll.")
+
+		UpdatePanel()
+		return
+	end
+
 	session.finished = true
 	session.winner   = winner
 	session.tied     = tied
@@ -636,6 +841,7 @@ local function StartLoose()
 		reservers = {},
 		rolls     = {},
 		counts    = {},
+		round     = 1,
 	}
 
 	local f = CreatePanel()

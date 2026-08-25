@@ -105,9 +105,20 @@ their word and drops to tier 3.
 - Rolls made **before** the announce are ignored by default. `/sr earlyroll N`
   counts them, but announcing items back to back it cannot tell a trailing roll
   for the last item from an eager one for the next.
-- Ties are called out for a reroll rather than resolved arbitrarily.
+- **A tie reopens the roll.** The timer restarts and only the tied players may
+  roll, one each — reserves already had their say in the round that tied. Their
+  rerolls are tracked like any others, and the earlier round stays in the log.
+  After three rounds it is reported unresolved rather than looping. `/sr tiebreak`
+  turns it off, going back to just calling the tie.
 - **Every outcome is announced**, including nobody rolling at all — silence
   reads as a missed call.
+- The raid gets `Rolling ends in 10 seconds` and `Rolling ends in 5 seconds`
+  as the timer runs down. `/sr countdown` turns those off.
+
+**Only the call for rolls uses raid warning.** The countdown and the result go
+to ordinary raid chat, because other roll addons treat a raid warning as "a roll
+has been called" and pop their own window open — announcing a winner there would
+do that to the whole raid every time an item is settled.
 
 ### Rolls with no item
 
@@ -150,6 +161,13 @@ tracks whether each won item has been handed over. **Right-click an entry** to
 mark it delivered; right-click again to undo. Delivered entries dim rather than
 disappear — the log is still the record of what happened, it just stops asking
 for attention.
+
+Not everything owed gets handed to the person who won it. They pass, the item
+goes to somebody else, or it was rolled on by mistake. The **x** on each
+Deliveries row **drops it from the outstanding list without touching the log** —
+the roll, every roller and the result stay recorded, which is exactly what you
+need when a result is questioned later. Right-clicking the entry in the history
+puts it back.
 
 The window title shows how many are still outstanding, and `/sr owed` lists
 them oldest first.
@@ -240,6 +258,8 @@ The countdown length is the **sec** box on the announce panel (5–300), or
 | `/sr fill` | Put owed items into the open trade window |
 | `/sr autofill` | Toggle filling the trade window automatically |
 | `/sr glow` | Toggle highlighting owed items in your bags |
+| `/sr countdown` | Toggle the "rolling ends in N seconds" calls |
+| `/sr tiebreak` | Toggle rerolling a tie automatically |
 | `/sr rolls` | Show rolls made with no item announced |
 | `/sr looserolls` | Toggle collecting those rolls at all |
 | `/sr earlyroll N` | Count rolls made N seconds before the announce (0 = off) |

@@ -68,6 +68,8 @@ local defaults = {
 		trackRolls     = true,   -- watch for /roll results after announcing an item
 		rollDuration   = 30,     -- seconds the roll window stays open
 		announceWinner = true,   -- call the outcome in chat when the timer ends
+		countdownWarnings = true, -- "rolling ends in N seconds" to the raid
+		autoTieBreak      = true, -- a tie reopens the roll for the tied players
 		-- Seconds before an announce in which an existing roll still counts.
 		-- Off by default: announcing items back to back, it cannot tell a
 		-- trailing roll for the last item from an eager one for the next.

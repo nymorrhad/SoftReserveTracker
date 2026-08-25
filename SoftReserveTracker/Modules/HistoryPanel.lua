@@ -20,13 +20,19 @@ local HistoryPanel = {}
 SRT.HistoryPanel = HistoryPanel
 
 -- Height matches the reserve list it docks to, so the two line up as one unit.
-local PANEL_WIDTH, PANEL_HEIGHT = 340, 480
+local PANEL_WIDTH, PANEL_HEIGHT = 380, 480
 local LINE_HEIGHT  = 14
 local LINE_WIDTH   = PANEL_WIDTH - 56
 local ENTRY_GAP    = 5
-local RIGHT_WIDTH  = 90
-local LEFT_MAX     = LINE_WIDTH - RIGHT_WIDTH - 8   -- room before the right column
-local MARKER_WIDTH = 10                             -- the "+" / "-" and its space
+
+-- Three columns. The right pair are fixed width and right-aligned so numbers
+-- and tags line up down the list; the name between them is fitted rather than
+-- given a width, because a FontString with a width wraps instead of
+-- overflowing, and a second line inside a 14px row lands on the row below.
+local COL_TAIL     = 58    -- the roll, or "dropped"
+local COL_WHO      = 72    -- the winner, or the roll value on a roll line
+local LEFT_MAX     = LINE_WIDTH - COL_TAIL - COL_WHO - 12
+local MARKER_WIDTH = 10    -- the "+" / "-" and its space
 
 local panel
 
@@ -76,10 +82,15 @@ local function CreateLine(parent)
 	line.left:SetPoint("LEFT", 0, 0)
 	line.left:SetJustifyH("LEFT")
 
-	line.right = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	line.right:SetPoint("RIGHT", 0, 0)
-	line.right:SetJustifyH("RIGHT")
-	line.right:SetWidth(RIGHT_WIDTH)
+	line.tail = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	line.tail:SetPoint("RIGHT", 0, 0)
+	line.tail:SetJustifyH("RIGHT")
+	line.tail:SetWidth(COL_TAIL)
+
+	line.who = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	line.who:SetPoint("RIGHT", line.tail, "LEFT", -4, 0)
+	line.who:SetJustifyH("RIGHT")
+	line.who:SetWidth(COL_WHO)
 
 	-- Only entry headers carry an entry; roll lines leave it nil and are inert.
 	line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -141,24 +152,34 @@ function UpdateList()
 		local name, colour = ItemLabel(entry.link)
 		local fitted = UI:FitText(head.left, name, LEFT_MAX - MARKER_WIDTH)
 
-		-- Delivered entries are dimmed rather than hidden: the log is still the
-		-- record of what happened, it just stops asking for attention.
-		local delivered = entry.delivered
-		local itemColour = delivered and "|cff666666" or (colour and ("|c" .. colour) or "")
+		-- Settled entries -- handed over, or dropped because the item went
+		-- elsewhere -- are dimmed rather than hidden. The log is still the
+		-- record of what happened, which is the point when a result is
+		-- disputed; it just stops asking for attention.
+		local settled = entry.delivered or entry.dismissed
+		local itemColour = settled and "|cff666666" or (colour and ("|c" .. colour) or "")
 
 		head.left:SetText("|cff888888" .. (open and "-" or "+") .. "|r "
 			.. itemColour .. fitted .. ((itemColour ~= "") and "|r" or ""))
 
 		if entry.tie then
-			head.right:SetText("|cffff8800tie " .. (entry.winnerRoll or "?") .. "|r")
+			head.who:SetText("")
+			head.tail:SetText("|cffff8800tie " .. (entry.winnerRoll or "?") .. "|r")
 		elseif entry.winner then
-			local who  = delivered and ("|cff666666" .. entry.winner .. "|r")
-				or Data:ColorName(entry.winner)
-			local roll = (delivered and "|cff666666" or "|cffffcc00")
-				.. (entry.winnerRoll or "?") .. "|r"
-			head.right:SetText(who .. " " .. roll)
+			-- Fitted plain, then recoloured: a long name would otherwise wrap
+			-- and push the row below out of line.
+			local shown = UI:FitText(head.who, entry.winner, COL_WHO)
+			head.who:SetText(settled and ("|cff666666" .. shown .. "|r")
+				or Data:ColorName(shown))
+
+			-- "dropped" rather than the roll, so a write-off is never mistaken
+			-- for a delivery when someone reads the log back.
+			head.tail:SetText(entry.dismissed and "|cff666666dropped|r"
+				or ((settled and "|cff666666" or "|cffffcc00")
+					.. (entry.winnerRoll or "?") .. "|r"))
 		else
-			head.right:SetText("|cff888888no rolls|r")
+			head.who:SetText("")
+			head.tail:SetText("|cff888888no rolls|r")
 		end
 
 		-- Collapsed by default: the item and who won it is the answer most of
@@ -172,8 +193,8 @@ function UpdateList()
 				-- to the name only, and indentation must survive the fit.
 				line.left:SetText("    " .. Data:ColorName(
 					string.sub(fittedName, 5)))
-				line.right:SetText("|cffffffff" .. roll.roll .. "|r  "
-					.. SRT.RollTracker:RollTag(roll))
+				line.who:SetText("|cffffffff" .. roll.roll .. "|r")
+				line.tail:SetText(SRT.RollTracker:RollTag(roll))
 			end
 			y = y - ENTRY_GAP
 		end
@@ -279,7 +300,7 @@ local function CreatePanel()
 	-- line of its own, or right-click is undiscoverable.
 	local hintLine = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	hintLine:SetPoint("TOP", 0, -64)
-	hintLine:SetText("left-click to show rolls  .  right-click to mark delivered")
+	hintLine:SetText("left-click for rolls  .  right-click: delivered / undo")
 
 	local sf = CreateFrame("ScrollFrame", "SoftReserveTrackerHistoryScroll", f,
 		"UIPanelScrollFrameTemplate")
